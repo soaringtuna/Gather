@@ -56,9 +56,11 @@ export function normalizeCourse(raw) {
   const expectations = Array.isArray(raw?.expectations)
     ? raw.expectations.map(normalizeExpectation).filter(Boolean)
     : defaultExpectations();
+  const deletedStudentIds = [...new Set((Array.isArray(raw?.deletedStudentIds) ? raw.deletedStudentIds : []).map((id) => String(id)).filter(Boolean))];
+  const removedStudents = new Set(deletedStudentIds);
   const students = (Array.isArray(raw?.students) ? raw.students : [])
     .map((student, index) => normalizeStudent(student, index))
-    .filter((student) => student.firstName || student.lastName)
+    .filter((student) => (student.firstName || student.lastName) && !removedStudents.has(student.id))
     .sort((a, b) => a.seat - b.seat || String(a.lastName).localeCompare(String(b.lastName)));
   const usedSeats = new Set();
   for (const student of students) {
@@ -71,6 +73,10 @@ export function normalizeCourse(raw) {
     usedSeats.add(seat);
   }
   const deletedEntryIds = [...new Set((Array.isArray(raw?.deletedEntryIds) ? raw.deletedEntryIds : []).map((id) => String(id)).filter(Boolean))];
+  const normalizedEntries = (Array.isArray(raw?.entries) ? raw.entries : []).map(normalizeEntry).filter(Boolean);
+  for (const entry of normalizedEntries) {
+    if (removedStudents.has(entry.studentId)) deletedEntryIds.push(entry.id);
+  }
   const removedEntries = new Set(deletedEntryIds);
   return {
     id: String(raw?.id || uid("course")),
@@ -91,8 +97,9 @@ export function normalizeCourse(raw) {
     expectationsManaged: Boolean(raw?.expectationsManaged),
     curriculumCitation: String(raw?.curriculumCitation || "").trim().slice(0, 400),
     sessions: Array.isArray(raw?.sessions) ? raw.sessions : [],
-    deletedEntryIds,
-    entries: (Array.isArray(raw?.entries) ? raw.entries : []).map(normalizeEntry).filter((entry) => entry && !removedEntries.has(entry.id)),
+    deletedEntryIds: [...removedEntries],
+    deletedStudentIds,
+    entries: normalizedEntries.filter((entry) => entry && !removedEntries.has(entry.id) && !removedStudents.has(entry.studentId)),
     marks: raw?.marks && typeof raw.marks === "object" ? raw.marks : {},
   };
 }

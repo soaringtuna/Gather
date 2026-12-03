@@ -1,7 +1,7 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=15";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=16";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=18";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=11";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=12";
 import {
   KINDS,
   LEVELS,
@@ -50,6 +50,8 @@ const tools = {
   pickedIds: [],
   lastStudent: "",
   groupCount: 2,
+  groupMode: "groups",
+  groupSize: 2,
   groups: [],
   pickedGroup: -1,
   timerSet: 60,
@@ -69,6 +71,9 @@ let ignoreClick = false;
 let loadCourseCode = "";
 let loadingExpectations = false;
 let scrollTilesToTop = false;
+let scrollChooser = false;
+let scrollLevelsToTop = false;
+let paintedHash = "";
 let scrollEntryDetails = false;
 let scrollStudentEntries = "";
 let scrollSetupFold = "";
@@ -119,6 +124,8 @@ function confirmAction(message, confirmLabel = "Delete") {
 
 function persist() {
   saveState(db);
+  syncGeneration += 1;
+  setSyncStatus("pending");
   scheduleDriveSync();
 }
 
@@ -130,10 +137,21 @@ function forgetEntries(course, entries) {
   course.entries = course.entries.filter((entry) => !removed.has(entry.id));
 }
 
+function forgetStudents(course, ids) {
+  const list = ids.filter(Boolean);
+  if (!list.length) return;
+  const removed = new Set([...(course.deletedStudentIds || []), ...list]);
+  course.deletedStudentIds = [...removed];
+  course.students = course.students.filter((student) => !removed.has(student.id));
+  for (const id of list) delete course.marks?.[id];
+}
+
 let driveSyncTimer = 0;
 let driveSyncQueued = false;
 let driveBusy = false;
 let announceClassFile = false;
+let syncGeneration = 0;
+let syncStatus = localStorage.getItem("class-record-google-synced-at") ? "saved" : "pending";
 
 function lastSyncText() {
   const stored = localStorage.getItem("class-record-google-synced-at");
@@ -141,6 +159,26 @@ function lastSyncText() {
   if (!time || Number.isNaN(time.getTime())) return "Saved: Not Yet";
   const formatted = time.toLocaleString("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return `Saved: ${formatted}`;
+}
+
+function paintSyncStatus() {
+  const label = {
+    pending: "Sync Data. Changes are not on Google Drive yet.",
+    syncing: "Syncing data",
+    saved: "Sync Data. Saved to Google Drive.",
+    error: "Sync Data. The last sync did not finish.",
+  }[syncStatus] || "Sync Data";
+  document.querySelectorAll(".sync-icon").forEach((button) => {
+    button.classList.remove("is-pending", "is-syncing", "is-saved", "is-error");
+    button.classList.add(`is-${syncStatus}`);
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-busy", syncStatus === "syncing" ? "true" : "false");
+  });
+}
+
+function setSyncStatus(status) {
+  syncStatus = status;
+  paintSyncStatus();
 }
 
 function noteDriveSync() {
@@ -151,11 +189,20 @@ function noteDriveSync() {
   });
 }
 
+function scrollStudentListToTop() {
+  scrollOpenedPanel(document.querySelector(".seat-plan"));
+}
+
 function scheduleDriveSync() {
   clearTimeout(driveSyncTimer);
   driveSyncTimer = setTimeout(() => {
     autoDriveSync();
   }, 700);
+}
+
+function syncNow() {
+  clearTimeout(driveSyncTimer);
+  autoDriveSync();
 }
 
 async function autoDriveSync({ prompt = false } = {}) {
@@ -191,13 +238,21 @@ async function autoDriveSync({ prompt = false } = {}) {
     }
     return;
   }
+  const generation = syncGeneration;
   driveBusy = true;
+  setSyncStatus("syncing");
   try {
     const savedClasses = await saveClassesToFolder(saved.token, folder.id);
+    if (syncGeneration !== generation) {
+      setSyncStatus("pending");
+      return;
+    }
     noteDriveSync();
+    setSyncStatus("saved");
     if (savedClasses.added) render();
     if (announce) showToast(`Class saved to ${folder.name}.`);
   } catch (error) {
+    if (syncGeneration === generation) setSyncStatus("error");
     showToast(error.message || "The backup could not be saved.");
     if (announce) remindToSyncNewClass();
   } finally {
@@ -829,6 +884,9 @@ function ensureStarterCourse() {
 
 function render() {
   const route = parseRoute();
+  const hash = location.hash;
+  if (hash !== paintedHash && route.name === "capture" && !route.entryId) scrollLevelsToTop = true;
+  paintedHash = hash;
   if (route.name !== "capture") discardVoiceNote();
   if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) {
     location.hash = hrefFor(ensureStarterCourse().id, "setup");
@@ -882,6 +940,7 @@ function render() {
 function paint(route, course) {
   if (route.courseId && !course) {
     appEl.innerHTML = shell(route, null, `<section class="card"><h1>That Course Is Not On This Device</h1><p><a href="#/">Back to courses</a></p></section>`);
+    paintSyncStatus();
     return;
   }
   let body = "";
@@ -905,19 +964,30 @@ function paint(route, course) {
       : `<section class="card"><h1>That Student Is Not In This Course</h1><p><a href="${hrefFor(course.id, "roster")}">Back to the roster</a></p></section>`;
   }
   const alignTiles = scrollTilesToTop && route.name === "class";
+  const alignChooser = scrollChooser && route.name === "class";
   const alignEntry = scrollEntryDetails && route.name === "class";
   const alignFold = scrollSetupFold;
   const alignStudentEntries = scrollStudentEntries && route.name === "student" && route.studentId === scrollStudentEntries ? scrollStudentEntries : "";
+  const alignLevels = scrollLevelsToTop && route.name === "capture";
   appEl.innerHTML = shell(route, course, body);
+  paintSyncStatus();
   requestAnimationFrame(() => {
     fitSeatTiles();
     if (alignTiles) {
       scrollTilesToTop = false;
       scrollStudentListToTop();
     }
+    if (alignChooser) {
+      scrollChooser = false;
+      scrollStudentChooser();
+    }
     if (alignEntry) {
       scrollEntryDetails = false;
       scrollEntryPanelToTop();
+    }
+    if (alignLevels) {
+      scrollLevelsToTop = false;
+      scrollOpenedPanel(document.querySelector(".capture .level-row"));
     }
     if (alignFold) {
       scrollSetupFold = "";
@@ -939,8 +1009,10 @@ function scrollPanelBelowBar(panel) {
   window.scrollTo(0, Math.max(0, top));
 }
 
-function scrollStudentListToTop() {
-  scrollPanelBelowBar(document.querySelector(".seat-plan"));
+function scrollStudentChooser() {
+  const list = document.getElementById("student-list-pick");
+  const target = list ? list.closest(".field") : document.querySelector(".floor-slot") || document.querySelector(".seat-plan");
+  scrollOpenedPanel(target);
 }
 
 function scrollOpenedPanel(panel) {
@@ -1258,7 +1330,11 @@ function renderTools(course) {
     ? needClass
     : !students.length
       ? `<p>Add students in Class Setup, then make groups.</p>`
-      : `<label class="field">Number of Groups<input id="group-count" type="number" min="2" max="${students.length}" step="1" value="${tools.groupCount}" /></label>
+      : `<div class="group-choice">
+          <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> Number of Groups</label>
+          <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> Students in a Group</label>
+        </div>
+        <label class="field">${tools.groupMode === "size" ? "Students in a Group" : "Number of Groups"}<input id="group-count" type="number" min="${tools.groupMode === "size" ? 1 : 2}" max="${students.length}" step="1" value="${tools.groupMode === "size" ? tools.groupSize : tools.groupCount}" /></label>
         <button type="button" class="primary full-button" data-action="make-groups">Make Groups</button>
         ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>Group ${index + 1}</h3><ul>${group.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></article>`).join("")}</div>
         <div class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">Group</p><p class="tool-name" id="group-spin">${tools.pickedGroup >= 0 ? `Group ${tools.pickedGroup + 1}` : "Pick a group"}</p></div>
@@ -1381,14 +1457,21 @@ function makeGroups(course) {
     return;
   }
   const field = document.getElementById("group-count");
-  let count = Math.round(Number(field?.value ?? tools.groupCount));
-  if (!Number.isFinite(count)) count = 2;
-  count = Math.min(students.length, Math.max(2, count));
-  tools.groupCount = count;
+  const bySize = tools.groupMode === "size";
+  let count = Math.round(Number(field?.value ?? (bySize ? tools.groupSize : tools.groupCount)));
+  if (!Number.isFinite(count)) count = bySize ? 2 : 2;
+  count = Math.min(students.length, Math.max(bySize ? 1 : 2, count));
+  if (bySize) tools.groupSize = count;
+  else tools.groupCount = count;
   const shuffled = shuffle(students);
-  const groups = Array.from({ length: count }, () => []);
-  shuffled.forEach((student, index) => groups[index % count].push(student.id));
-  tools.groups = groups;
+  const groupTotal = bySize ? Math.ceil(students.length / count) : count;
+  const groups = Array.from({ length: groupTotal }, () => []);
+  if (bySize) {
+    shuffled.forEach((student, index) => groups[Math.floor(index / count)].push(student.id));
+  } else {
+    shuffled.forEach((student, index) => groups[index % groupTotal].push(student.id));
+  }
+  tools.groups = groups.filter((group) => group.length);
   tools.pickedGroup = -1;
   render();
 }
@@ -1865,7 +1948,8 @@ function classReportLine(course) {
 
 function studentReportPage(course, student) {
   const summary = summarizeStudent(course, student);
-  const average = averageLevel(summary.assessment);
+  const averaged = assessmentForAverage(summary.assessment, summary.mark);
+  const average = averageLevel(averaged);
   const bars = LEVELS.map((level) => `<span class="lv-${level.id}">${level.short} · ${summary.byLevel[level.id]}</span>`).join("");
   const notes = String(summary.mark?.comment || "").trim();
   const checkpoints = Array.isArray(summary.mark?.checkpoints) ? summary.mark.checkpoints : [];
@@ -1881,7 +1965,7 @@ function studentReportPage(course, student) {
   const checkpointBlock = checkpoints.length
     ? `<h2>Checkpoints</h2><ul class="report-list">${checkpoints.map((item) => `<li><strong>${esc(item.name || "Checkpoint")}</strong>${item.date ? ` · ${esc(formatDate(item.date))}` : ""}${item.average != null && item.average !== "" ? ` · Average ${esc(Number(item.average).toFixed(1))}` : ""}${item.note ? ` · ${esc(item.note)}` : ""}</li>`).join("")}</ul>`
     : "";
-  const countLabel = `${summary.assessment.length} ${summary.assessment.length === 1 ? "assessment entry" : "assessment entries"}`;
+  const countLabel = `${averaged.length} ${averaged.length === 1 ? "assessment entry" : "assessment entries"}${summary.mark?.sinceSnapshot ? " since the last checkpoint" : ""}`;
   const behaviourNote = summary.behaviour.length
     ? ` ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry is" : "entries are"} listed separately and not included in the average.`
     : "";
@@ -1974,8 +2058,10 @@ function renderRoster(course) {
       const bars = LEVELS.map((level) => `<span class="lv-${level.id}">${summary.byLevel[level.id]}</span>`).join("");
       return `<article class="card summary-card">
         <a class="summary-row" href="${studentHref(course.id, student.id)}">
-          <strong>${esc(studentName(student))}</strong>
-          ${trendLine(summary.assessment)}
+          <span class="summary-person">
+            <strong>${esc(studentName(student))}</strong>
+            ${trendLine(summary.assessment)}
+          </span>
           <div class="summary-side">
             <div class="tally" aria-label="Assessment entries by level, behaviour count, and behaviour signal">${bars}<span class="behaviour-count" title="Behaviour recordings">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}</div>
             <p class="sub">${summary.counts.conversation} conversations · ${summary.counts.observation} observations${summary.behaviour.length ? ` · ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry" : "entries"}` : ""}</p>
@@ -2099,6 +2185,24 @@ function shortMonthDay(iso) {
   return `${months[month - 1]} ${day}`;
 }
 
+function latestCheckpoint(mark) {
+  const items = (Array.isArray(mark?.checkpoints) ? mark.checkpoints : []).filter((item) => item && (item.date || item.createdAt));
+  if (!items.length) return null;
+  return [...items].sort((a, b) => String(b.createdAt || b.date).localeCompare(String(a.createdAt || a.date)))[0];
+}
+
+function assessmentForAverage(entries, mark) {
+  if (!mark?.sinceSnapshot) return entries;
+  const checkpoint = latestCheckpoint(mark);
+  if (!checkpoint) return entries;
+  const cutoff = String(checkpoint.createdAt || "");
+  const day = String(checkpoint.date || "");
+  return entries.filter((entry) => {
+    if (cutoff && entry.createdAt) return String(entry.createdAt) > cutoff;
+    return Boolean(day) && String(entry.date || "") > day;
+  });
+}
+
 function averageLevel(entries) {
   const values = entries.map((entry) => Number(entry.level)).filter((value) => Number.isFinite(value));
   if (!values.length) return null;
@@ -2177,7 +2281,9 @@ function chosenMark(mark, average) {
 function renderStudent(course, student) {
   const summary = summarizeStudent(course, student);
   const mark = summary.mark || {};
-  const average = averageLevel(summary.assessment);
+  const averaged = assessmentForAverage(summary.assessment, mark);
+  const average = averageLevel(averaged);
+  const sinceReady = Boolean(latestCheckpoint(mark));
   const chosen = chosenMark(mark, average);
   const levelButtons = LEVELS.filter((item) => item.id !== "0")
     .map((item) => `<button type="button" class="level-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="${item.id}" aria-pressed="${chosen.level?.id === item.id}" ${chosen.level ? "" : "disabled"}><b>${item.short}</b><small>${item.band}</small></button>`)
@@ -2216,8 +2322,9 @@ function renderStudent(course, student) {
     <section class="panel">
       <h2>Current Average Level</h2>
       <p class="sub">This is calculated as an average from assessment entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot.</p>
+      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> Use only entries since the last checkpoint</label>
       <p class="readout" id="level-readout">${average == null ? "No levels recorded yet" : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${summary.assessment.length} ${summary.assessment.length === 1 ? "entry" : "entries"}.`}</p>
+      <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceReady ? ` Entries after ${esc(formatDate(latestCheckpoint(mark).date))} are included.` : ""}</p>
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
       <label class="field">Percentage<input id="percent-slider" data-student="${esc(student.id)}" type="range" min="${chosen.level ? chosen.level.min : 0}" max="${chosen.level ? chosen.level.max : 100}" step="1" value="${chosen.percent ?? 0}" ${chosen.level ? "" : "disabled"} /></label>
@@ -2775,7 +2882,9 @@ async function drivePull({ stay = false } = {}) {
     if (!stay) scrollToGoogleSetup();
     return;
   }
+  const before = syncStatus;
   driveBusy = true;
+  setSyncStatus("syncing");
   try {
     if (await beginDriveFolder()) {
       sessionStorage.setItem("class-record-google-pull", "1");
@@ -2784,6 +2893,7 @@ async function drivePull({ stay = false } = {}) {
     const saved = storedGoogleToken();
     if (!saved?.token) {
       showToast("Sign in first.");
+      setSyncStatus(before);
       return;
     }
     const remote = await readClassesFromFolder(saved.token, folder.id);
@@ -2793,13 +2903,20 @@ async function drivePull({ stay = false } = {}) {
       const choice = await askImportFolderClasses(extras);
       if (!choice) {
         showToast("Sync cancelled.");
+        setSyncStatus(before);
         return;
       }
       includeNew = choice === "import";
     }
     const added = applyRemoteClasses(remote, { includeNew });
+    const generation = syncGeneration;
     const savedClasses = await saveClassesToFolder(saved.token, folder.id, { merge: false });
-    noteDriveSync();
+    if (syncGeneration !== generation) {
+      setSyncStatus("pending");
+    } else {
+      noteDriveSync();
+      setSyncStatus("saved");
+    }
     const addedText = added ? ` ${added} new ${added === 1 ? "entry" : "entries"} added.` : "";
     const message = !remote.length
       ? savedClassMessage(savedClasses.names, folder.name)
@@ -2812,6 +2929,7 @@ async function drivePull({ stay = false } = {}) {
     if (stay) requestAnimationFrame(() => window.scrollTo(0, place));
   } catch (error) {
     showToast(error.message || "The class files could not be read.");
+    setSyncStatus("error");
   } finally {
     driveBusy = false;
     if (driveSyncQueued) {
@@ -2906,6 +3024,7 @@ async function onClick(event) {
   if (action === "grip") return;
   if (action === "toggle-student-view") {
     ui.studentView = ui.studentView === "list" ? "tiles" : "list";
+    scrollChooser = true;
     render();
     return;
   }
@@ -3168,10 +3287,10 @@ async function onClick(event) {
     const ok = await confirmAction(`Remove ${student ? studentName(student) : "this student"} and their entries?`);
     if (!ok) return;
     const studentId = target.dataset.student;
-    course.students = course.students.filter((item) => item.id !== studentId);
+    forgetStudents(course, [studentId]);
     forgetEntries(course, course.entries.filter((item) => item.studentId === studentId));
-    delete course.marks[studentId];
     persist();
+    syncNow();
     showToast("Student removed.");
     render();
     return;
@@ -3463,14 +3582,15 @@ async function syncStudentList(course, text, options = {}) {
       render();
       return null;
     }
-    const removedIds = new Set(removed.map((student) => student.id));
-    forgetEntries(course, course.entries.filter((entry) => removedIds.has(entry.studentId)));
-    for (const id of removedIds) delete course.marks[id];
+    const removedIds = [...removed.map((student) => student.id)];
+    forgetStudents(course, removedIds);
+    forgetEntries(course, course.entries.filter((entry) => removedIds.includes(entry.studentId)));
   }
   course.students = assigned.filter(Boolean);
   ui.studentLineIds[course.id] = course.students.map((student) => student.id);
   delete ui.studentDraft[course.id];
   persist();
+  if (removed.length) syncNow();
   showToast("Student list saved.");
   warnIfGoogleMissing();
   if (options.render !== false) render();
@@ -3490,6 +3610,20 @@ function onChange(event) {
       ui.capture.photo = photo;
       render();
     }).catch(() => showToast("That photo could not be added."));
+    return;
+  }
+  if (target.name === "group-mode") {
+    tools.groupMode = target.value === "size" ? "size" : "groups";
+    render();
+    return;
+  }
+  if (target.id === "since-snapshot") {
+    const studentId = target.dataset.student;
+    if (course && studentId) {
+      ensureMark(course, studentId).sinceSnapshot = target.checked;
+      persist();
+      render();
+    }
     return;
   }
   if (target.id === "student-list-pick" && course && target.value) {
@@ -3695,7 +3829,10 @@ function onInput(event) {
   const target = event.target;
   if (target.id === "group-count") {
     const count = Math.round(Number(target.value));
-    if (Number.isFinite(count)) tools.groupCount = count;
+    if (Number.isFinite(count)) {
+      if (tools.groupMode === "size") tools.groupSize = count;
+      else tools.groupCount = count;
+    }
     return;
   }
   if (target.id === "number-min" || target.id === "number-max") {

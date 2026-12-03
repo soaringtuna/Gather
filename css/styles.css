@@ -232,7 +232,20 @@ h2 { font-size: 1.05rem; }
 }
 .sync-icon svg { width: 28px; height: 28px; flex: none; }
 .sync-label { display: flex; flex-direction: row; align-items: center; gap: 0.28em; }
-.sync-icon:hover { background: #000; }
+.sync-icon.is-pending { background: #b45309; }
+.sync-icon.is-pending:hover { background: #92400e; }
+.sync-icon.is-syncing { background: #213faf; }
+.sync-icon.is-syncing:hover { background: #1d4ed8; }
+.sync-icon.is-saved { background: #0f7a4b; }
+.sync-icon.is-saved:hover { background: #0c6340; }
+.sync-icon.is-error { background: #b91c1c; }
+.sync-icon.is-error:hover { background: #991b1b; }
+.sync-icon.is-syncing svg {
+  animation: sync-spin 0.8s linear infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+@keyframes sync-spin { to { transform: rotate(360deg); } }
 .sub { font-size: 0.92rem; }
 .tabs { width: 100%; }
 .page-drop { width: 100%; }
@@ -672,8 +685,8 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
 .summary-card:hover { border-color: #c5c9d1; }
 .summary-row {
   display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
@@ -703,7 +716,10 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
 .report-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .report-legend .is-observation { background: #1d4ed8; }
 .report-legend .is-conversation { background: #0f7a4b; }
+.summary-person { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; flex: 1 1 200px; }
+.summary-person strong { overflow-wrap: anywhere; }
 .summary-trend, .trend { margin-left: auto; flex: 0 0 auto; }
+.summary-person .trend { width: 100%; max-width: 180px; height: 40px; margin-left: 0; }
 .trend { width: 128px; height: 40px; display: block; color: var(--ink); }
 .trend path { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .trend circle { fill: currentColor; }
@@ -750,12 +766,12 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
   white-space: nowrap;
 }
 .summary-row strong { flex: 1 1 auto; min-width: 0; }
-.summary-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; }
-.summary-row .summary-side { flex: 0 0 auto; min-width: max-content; }
+.summary-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; max-width: 100%; }
+.summary-row .summary-side { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 .summary-side .sub { margin: 0; text-align: right; }
-.tally { display: flex; gap: 6px; flex-wrap: wrap; }
-.summary-row .tally { flex-wrap: nowrap; }
-.tally span { min-width: 42px; text-align: center; border-radius: 6px; color: white; font-weight: 700; padding: 6px 4px; white-space: nowrap; }
+.tally { display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+.summary-row .tally { justify-content: flex-end; }
+.tally span { min-width: 36px; text-align: center; border-radius: 6px; color: white; font-weight: 700; padding: 6px 4px; white-space: nowrap; }
 .student-tally span { padding: 6px 14px; }
 .tally .lv-2 { background: #facc15; color: #121417; }
 .tally .behaviour-count { background: #5b21b6; }
@@ -790,7 +806,8 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
 #student-list, #expectation-list { min-height: 12rem; line-height: 1.7; }
 #expectation-list { max-height: 500px; overflow-y: auto; }
 #student-list { max-height: 300px; overflow-y: auto; }
-.check { font-weight: 600; flex-direction: row; align-items: center; }
+.check { display: flex; gap: 8px; font-weight: 600; flex-direction: row; align-items: center; }
+.group-choice { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 #toast {
   position: fixed;
   bottom: 16px;
@@ -843,9 +860,11 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
   .course-heading { text-align: center; }
   .topbar .tabs { justify-content: center; }
   .summary-row { padding: 12px; gap: 8px; }
-  .trend { width: 64px; height: 32px; }
-  .tally span { min-width: 32px; padding: 4px 2px; }
-  .student-tally span { min-width: 42px; padding: 6px 12px; }
+  .summary-person .trend { max-width: none; height: 36px; }
+  .summary-row .summary-side { flex-basis: 100%; align-items: stretch; }
+  .summary-row .tally { justify-content: flex-start; }
+  .summary-row .tally span { min-width: 0; flex: 1 1 2.2rem; padding: 4px 2px; }
+  .student-tally span { min-width: 0; flex: 1 1 4.2rem; padding: 6px 8px; }
   .span-2 { grid-column: auto; }
   .kind-btn { min-height: 76px; font-size: 1.1rem; }
   .level-btn { min-height: 72px; }

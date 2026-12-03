@@ -166,6 +166,13 @@ export function stateToCsv(state) {
         entryId,
       }));
     }
+    for (const studentId of course.deletedStudentIds || []) {
+      lines.push(row({
+        type: "removed-student",
+        courseId: course.id,
+        studentId,
+      }));
+    }
     for (const [studentId, mark] of Object.entries(course.marks || {})) {
       lines.push(row({
         type: "mark",
@@ -261,6 +268,7 @@ export function stateFromCsv(text) {
         sessions: [],
         entries: [],
         deletedEntryIds: [],
+        deletedStudentIds: [],
         marks: {},
       });
     }
@@ -333,6 +341,9 @@ export function stateFromCsv(text) {
     } else if (type === "removed-entry") {
       const entryId = value(record, "entryId");
       if (entryId) course.deletedEntryIds.push(entryId);
+    } else if (type === "removed-student") {
+      const studentId = value(record, "studentId");
+      if (studentId) course.deletedStudentIds.push(studentId);
     } else if (type === "mark") {
       const studentId = value(record, "studentId");
       const percent = value(record, "markPercent");
@@ -366,9 +377,15 @@ export function stateFromCsv(text) {
     }
   }
   for (const course of courses.values()) {
+    const removedStudents = new Set(course.deletedStudentIds);
+    course.deletedStudentIds = [...removedStudents];
+    course.students = course.students.filter((student) => student.id && !removedStudents.has(student.id));
+    for (const entry of course.entries) {
+      if (entry.id && removedStudents.has(entry.studentId)) course.deletedEntryIds.push(entry.id);
+    }
     const removed = new Set(course.deletedEntryIds);
     course.deletedEntryIds = [...removed];
-    course.entries = course.entries.filter((entry) => entry.id && !removed.has(entry.id));
+    course.entries = course.entries.filter((entry) => entry.id && !removed.has(entry.id) && !removedStudents.has(entry.studentId));
   }
   return { courses: [...courses.values()] };
 }
@@ -498,13 +515,20 @@ function mergeMarks(localMarks, remoteMarks, studentMap) {
 }
 
 function mergeCourse(local, remote) {
-  const students = mergeStudents(local.students, remote.students);
+  const removedStudents = new Set([...(local.deletedStudentIds || []), ...(remote.deletedStudentIds || [])]);
+  const students = mergeStudents(
+    (local.students || []).filter((student) => !removedStudents.has(student.id)),
+    (remote.students || []).filter((student) => !removedStudents.has(student.id)),
+  );
   const expectations = mergeNamedItems(local.expectations, remote.expectations);
   const behaviour = mergeNamedItems(local.behaviourExpectations, remote.behaviourExpectations);
   const sessions = mergeSessions(local.sessions, remote.sessions);
   const expectationMap = new Map([...expectations.idMap, ...behaviour.idMap]);
   const removed = new Set([...(local.deletedEntryIds || []), ...(remote.deletedEntryIds || [])]);
-  const entries = copyList(local.entries).filter((entry) => entry.id && !removed.has(entry.id));
+  for (const entry of [...(local.entries || []), ...(remote.entries || [])]) {
+    if (entry?.id && removedStudents.has(remap(entry.studentId, students.idMap))) removed.add(entry.id);
+  }
+  const entries = copyList(local.entries).filter((entry) => entry.id && !removed.has(entry.id) && !removedStudents.has(entry.studentId));
   const seen = new Map(entries.map((entry) => [entry.id, entry]));
   for (const remoteEntry of remote.entries || []) {
     if (!remoteEntry.id || removed.has(remoteEntry.id)) continue;
@@ -535,6 +559,7 @@ function mergeCourse(local, remote) {
     sessions: sessions.sessions,
     entries,
     deletedEntryIds: [...removed],
+    deletedStudentIds: [...removedStudents],
     marks: mergeMarks(local.marks, remote.marks, students.idMap),
   };
 }
