@@ -417,17 +417,45 @@ button.tool-stage { width: 100%; border: 0; }
 .week-plan output { color: white; }
 .week-plan input,
 .week-plan select { color: var(--ink); }
-.week-note { margin: 0; font-style: italic; font-size: 0.92rem; color: white; }
-.week-note strong { font-weight: 700; color: white; }
-.week-row { justify-content: flex-start; width: 100%; }
-.week-row .field { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
-.week-row .field:first-child { flex: 1 1 100%; }
-.week-row .field.week-goal { flex: 1 1 100%; width: 100%; flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
-.week-goal input[type="range"] { width: auto; flex: 1 1 auto; min-width: 0; height: 22px; }
-.week-goal input[type="range"]::-webkit-slider-thumb { height: 16px; width: 16px; margin-top: -5px; }
-.week-goal input[type="range"]::-moz-range-thumb { height: 16px; width: 16px; }
-.week-goal output { min-width: 1.25rem; font-variant-numeric: tabular-nums; }
-.week-row input[type="date"] { flex: 1 1 auto; width: auto; min-width: 10rem; }
+.week-date { max-width: 16rem; }
+.goal-block { display: flex; flex-direction: column; gap: 8px; }
+.goal-label { margin: 0; font-weight: 700; }
+.goal-picks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.goal-pick {
+  min-height: 52px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: white;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.goal-pick.is-selected { background: white; color: #0f7a4b; border-color: white; }
+.week-note { margin: 0; font-size: 0.95rem; line-height: 1.45; color: white; }
+.multi-launch {
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: white;
+  color: #213faf;
+  font-weight: 700;
+}
+.multi-box { display: flex; flex-direction: column; gap: 10px; }
+.multi-tools { display: flex; gap: 8px; }
+.multi-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+.multi-student {
+  text-align: left;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  padding: 10px 12px;
+  font-weight: 650;
+}
+.multi-student.is-picked { background: #fef3c7; border-color: #b45309; }
+.entry-panel .ghost { color: white; border-color: rgba(255, 255, 255, 0.7); }
+#modal .confirm-list { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 4px; }
+#modal h2 { margin: 0; font-size: 1.05rem; }
 .split { justify-content: space-between; align-items: flex-end; }
 label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 650; }
 input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
@@ -862,9 +890,34 @@ input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius
   .summary-row { padding: 12px; gap: 8px; }
   .summary-person .trend { max-width: none; height: 36px; }
   .summary-row .summary-side { flex-basis: 100%; align-items: stretch; }
-  .summary-row .tally { justify-content: flex-start; }
-  .summary-row .tally span { min-width: 0; flex: 1 1 2.2rem; padding: 4px 2px; }
-  .student-tally span { min-width: 0; flex: 1 1 4.2rem; padding: 6px 8px; }
+  .summary-side .sub { text-align: left; }
+  .summary-row .tally,
+  .student-tally {
+    display: grid;
+    width: 100%;
+    gap: 6px;
+  }
+  .summary-row .tally { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .student-tally { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary-row .tally span,
+  .student-tally span {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 8px 4px;
+  }
+  .summary-row .tally span.signal,
+  .student-tally span.signal {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    justify-self: stretch;
+  }
   .span-2 { grid-column: auto; }
   .kind-btn { min-height: 76px; font-size: 1.1rem; }
   .level-btn { min-height: 72px; }

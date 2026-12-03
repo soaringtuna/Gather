@@ -1,7 +1,7 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=16";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=18";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=12";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=13";
 import {
   KINDS,
   LEVELS,
@@ -44,6 +44,7 @@ let ui = {
   setupOpen: {},
   entriesOpen: {},
   checkpointDraft: {},
+  multi: null,
 };
 const tools = {
   open: "",
@@ -112,7 +113,11 @@ function showToast(message) {
 }
 
 function confirmAction(message, confirmLabel = "Delete") {
-  modalEl.innerHTML = `<form method="dialog"><p>${esc(message)}</p><menu>
+  return confirmDetails({ body: `<p>${esc(message)}</p>`, confirmLabel });
+}
+
+function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
+  modalEl.innerHTML = `<form method="dialog">${title ? `<h2>${esc(title)}</h2>` : ""}${body}<menu>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
     <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(confirmLabel)}</button>
   </menu></form>`;
@@ -213,38 +218,34 @@ async function autoDriveSync({ prompt = false } = {}) {
   const announce = announceClassFile;
   announceClassFile = false;
   if (!db.courses.length) return;
-  if (!googleAccountReady()) {
-    if (announce) remindToSyncNewClass();
-    if (prompt) {
-      warnIfGoogleMissing();
-      scrollToGoogleSetup();
-    }
-    return;
-  }
-  const folder = storedFolder();
-  if (!folder) {
-    if (announce) remindToSyncNewClass();
-    if (prompt) {
-      showToast("Choose a Google Drive folder below.");
-      scrollToGoogleSetup();
-    }
-    return;
-  }
-  const saved = storedGoogleToken();
-  if (!saved?.token || !canListDrive(saved.scope)) {
-    if (announce || prompt) {
-      if (announce) remindToSyncNewClass();
-      else showToast("Sign in to sync.");
-    }
-    return;
-  }
-  const generation = syncGeneration;
   driveBusy = true;
-  setSyncStatus("syncing");
+  let generation = syncGeneration;
   try {
+    let saved = storedGoogleToken();
+    if (!saved?.token) saved = await restoreGoogleSession();
+    const folder = storedFolder();
+    if (!saved?.token || !canListDrive(saved.scope)) {
+      if (announce) remindToSyncNewClass();
+      if (prompt) {
+        warnIfGoogleMissing();
+        scrollToGoogleSetup();
+      }
+      return;
+    }
+    if (!folder) {
+      if (announce) remindToSyncNewClass();
+      if (prompt) {
+        showToast("Choose a Google Drive folder below.");
+        scrollToGoogleSetup();
+      }
+      return;
+    }
+    generation = syncGeneration;
+    setSyncStatus("syncing");
     const savedClasses = await saveClassesToFolder(saved.token, folder.id);
     if (syncGeneration !== generation) {
       setSyncStatus("pending");
+      driveSyncQueued = true;
       return;
     }
     noteDriveSync();
@@ -253,6 +254,10 @@ async function autoDriveSync({ prompt = false } = {}) {
     if (announce) showToast(`Class saved to ${folder.name}.`);
   } catch (error) {
     if (syncGeneration === generation) setSyncStatus("error");
+    else {
+      setSyncStatus("pending");
+      driveSyncQueued = true;
+    }
     showToast(error.message || "The backup could not be saved.");
     if (announce) remindToSyncNewClass();
   } finally {
@@ -260,8 +265,6 @@ async function autoDriveSync({ prompt = false } = {}) {
     if (driveSyncQueued) {
       driveSyncQueued = false;
       scheduleDriveSync();
-    } else {
-      driveSyncQueued = false;
     }
   }
 }
@@ -1627,7 +1630,7 @@ function weekStartFor(course) {
 
 function weeklyEntryCount(course, studentId, start) {
   const end = shiftISO(start, 6);
-  return course.entries.filter((entry) => entry.studentId === studentId && !isBehaviourEntry(entry) && entry.date >= start && entry.date <= end).length;
+  return course.entries.filter((entry) => entry.studentId === studentId && entry.kind === "observation" && !isBehaviourEntry(entry) && entry.date >= start && entry.date <= end).length;
 }
 
 function seatLayout(course) {
@@ -1669,7 +1672,7 @@ function renderClass(course) {
       const weekly = weeklyEntryCount(course, student.id, weekStart);
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
       const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
-      const progress = target ? `, ${weekly} of ${target} toward the weekly goal` : "";
+      const progress = target ? `, ${weekly} of ${target} observations toward the weekly goal` : "";
       return `<div class="tile ${tone}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span><a href="${captureHref(course.id, student.id)}" aria-label="${esc(studentName(student))}, ${weekly} this week, ${total} total${esc(progress)}"><strong>${esc(initials(student))}</strong></a><span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
@@ -1714,17 +1717,90 @@ function renderClass(course) {
           <p class="doc-title">Active Curriculum Document</p>
           <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : "This course code does not have a curriculum list loaded yet. Add expectations in Setup."}</p>
         </div>
+        <button type="button" class="multi-launch" data-action="open-multi" aria-expanded="${ui.multi ? "true" : "false"}">Multiple Entry</button>
+        ${multiEntryPanel(course)}
       </div>
     </section>
     <section class="panel week-plan">
       <h2>DATA COLLECTION GOALS</h2>
-      <div class="row week-row">
-        <label class="field">Week Of<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
-        <label class="field week-goal">Weekly Goal<input id="weekly-target" type="range" min="0" max="10" step="1" value="${target}" /><output id="weekly-target-value" for="weekly-target">${target}</output></label>
+      <label class="field week-date">Week Of<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
+      <div class="goal-block">
+        <p class="goal-label" id="weekly-goal-label">Observations per student</p>
+        <div class="goal-picks" role="group" aria-labelledby="weekly-goal-label">
+          ${[0, 1, 2, 3, 4, 5].map((count) => `<button type="button" class="goal-pick${count === target ? " is-selected" : ""}" data-action="set-weekly" data-count="${count}" aria-pressed="${count === target ? "true" : "false"}">${count}</button>`).join("")}
+        </div>
       </div>
-      <p class="week-note">This section sets a goal of number of entries per student for your class. Week Of is the first day of the week for which the goal is set. Choose your entries per student goal for the week. A value of 0 means no goal. Tiles remain light grey. A numerical goal turns a student tile yellow until the goal is achieved for that student, then turns the tile green. <strong>This is an easy way of ensuring you get data for every student in your class each week.</strong></p>
+      <p class="week-note">${target ? `Each tile turns yellow until the student has ${target} observation${target === 1 ? "" : "s"} this week, then green.` : "Choose 1 to 5 to track observations this week. At 0, tiles stay grey."}</p>
     </section>
   </div>`;
+}
+
+function multiEntryPanel(course) {
+  if (!ui.multi) return "";
+  const students = seatedStudents(course);
+  const picked = new Set(ui.multi.ids);
+  const levelButtons = LEVELS.filter((item) => item.id !== "0")
+    .map((item) => `<button type="button" class="level-btn" data-action="multi-level" data-level="${item.id}" aria-pressed="${ui.multi.level === item.id}"><b>${item.short}</b><small>${item.band}</small></button>`)
+    .join("");
+  const rows = students.length
+    ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}">${esc(studentName(student))}</button>`).join("")
+    : `<p class="sub">Add students in Class Setup first.</p>`;
+  return `<div class="multi-box">
+    <p class="sub">${picked.size} ${picked.size === 1 ? "student" : "students"} selected.</p>
+    <div class="kind-row">
+      ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${kind.label}</button>`).join("")}
+    </div>
+    <div class="level-row">${levelButtons}</div>
+    <button type="button" class="chip-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">Below Level 1 · Under 50%</button>
+    <div class="multi-tools">
+      <button type="button" class="ghost" data-action="multi-all">Select All</button>
+      <button type="button" class="ghost" data-action="multi-clear">Clear</button>
+    </div>
+    <div class="multi-list" role="group" aria-label="Students for this entry">${rows}</div>
+    <button type="button" class="primary full-button" data-action="multi-review">Review Entries</button>
+  </div>`;
+}
+
+function classEntrySource(course) {
+  const behaviourFocusId = knownBehaviour(course, ui.behaviourFocus[course.id]) ? ui.behaviourFocus[course.id] : "";
+  const focusId = behaviourFocusId ? "" : (ui.focus[course.id] || "");
+  const draft = classDraft(course.id);
+  const customField = document.getElementById("class-custom-expectation");
+  if (customField) draft.text = customField.value;
+  const useBehaviour = Boolean(behaviourFocusId);
+  const useCustom = !useBehaviour && focusId === "custom";
+  const found = useBehaviour || useCustom ? null : knownExpectation(course, focusId);
+  const level = levelById(ui.multi?.level);
+  return {
+    date: ui.date,
+    kind: ui.multi?.kind || "observation",
+    record: useBehaviour ? "behaviour" : "assessment",
+    expectationId: useBehaviour ? behaviourFocusId : useCustom ? "custom" : found ? focusId : null,
+    customText: useCustom ? draft.text : (isUserExpectation(found) ? (found.detail || found.label || "") : ""),
+    saveCustom: useCustom ? draft.saveCustom : true,
+    level: level ? level.id : null,
+    percent: level ? level.midpoint : 75,
+    touched: Boolean(level),
+    note: "",
+    photo: "",
+    audio: "",
+    entryId: null,
+    studentId: "",
+  };
+}
+
+function entryPreview(course, source) {
+  const behaviourEntry = source.record === "behaviour";
+  let label = "";
+  if (behaviourEntry) label = knownBehaviour(course, source.expectationId)?.label || "Behaviour";
+  else if (source.expectationId === "custom") label = source.customText.trim();
+  else {
+    const found = knownExpectation(course, source.expectationId);
+    label = expectationDescription(found?.detail) || found?.label || "";
+  }
+  const level = levelById(source.level);
+  const topic = sessionOn(course, source.date)?.topic || "";
+  return { behaviourEntry, label, level, topic };
 }
 
 function sampleBanner(course) {
@@ -2427,19 +2503,9 @@ function renderSetup(course) {
   </div>`;
 }
 
-function saveCapture(course) {
-  const capture = ui.capture;
-  if (!capture || !capture.touched) {
-    showToast("Choose a level.");
-    return;
-  }
-  const customField = document.getElementById("custom-expectation");
-  if (customField) capture.customText = customField.value;
-  if (!expectationReady(course, capture)) {
-    showToast("Choose an expectation, or write a custom one.");
-    render();
-    return;
-  }
+function preparedEntry(course, capture) {
+  if (!capture || !capture.touched) return { error: "Choose a level." };
+  if (!expectationReady(course, capture)) return { error: "Choose an expectation, or write a custom one." };
   let expectationId = capture.expectationId;
   let expectationLabel = "";
   const behaviourEntry = capture.record === "behaviour";
@@ -2481,26 +2547,27 @@ function saveCapture(course) {
   }
   const date = capture.date || ui.date;
   const session = ensureSession(course, date);
-  const payload = {
-    sessionId: session.id,
-    date,
-    studentId: capture.studentId,
-    kind: capture.kind,
-    record: behaviourEntry ? "behaviour" : "assessment",
+  return {
+    behaviourEntry,
     expectationId,
-    expectationLabel,
-    level: levelFromPercent(capture.percent).id,
-    percent: Number(capture.percent),
-    note: capture.note.trim(),
-    photo: photoSrc(capture.photo),
-    audio: audioSrc(capture.audio),
+    payload: {
+      sessionId: session.id,
+      date,
+      studentId: capture.studentId,
+      kind: capture.kind,
+      record: behaviourEntry ? "behaviour" : "assessment",
+      expectationId,
+      expectationLabel,
+      level: levelFromPercent(capture.percent).id,
+      percent: Number(capture.percent),
+      note: capture.note.trim(),
+      photo: photoSrc(capture.photo),
+      audio: audioSrc(capture.audio),
+    },
   };
-  if (capture.entryId) {
-    const existing = course.entries.find((item) => item.id === capture.entryId);
-    if (existing) Object.assign(existing, payload);
-  } else {
-    course.entries.push({ id: uid("ev"), createdAt: new Date().toISOString(), ...payload });
-  }
+}
+
+function rememberEntryChoice(course, payload, behaviourEntry, expectationId) {
   if (behaviourEntry) {
     ui.stick = { kind: payload.kind, expectationId: expectationId || null, record: "behaviour" };
     ui.behaviourFocus[course.id] = expectationId || "";
@@ -2511,6 +2578,26 @@ function saveCapture(course) {
     if (expectationId) ui.focus[course.id] = expectationId;
     else if (ui.focus[course.id] === "custom") ui.focus[course.id] = "";
   }
+}
+
+function saveCapture(course) {
+  const capture = ui.capture;
+  const customField = document.getElementById("custom-expectation");
+  if (capture && customField) capture.customText = customField.value;
+  const prepared = preparedEntry(course, capture);
+  if (prepared.error) {
+    showToast(prepared.error);
+    if (prepared.error.startsWith("Choose an expectation")) render();
+    return;
+  }
+  const { behaviourEntry, expectationId, payload } = prepared;
+  if (capture.entryId) {
+    const existing = course.entries.find((item) => item.id === capture.entryId);
+    if (existing) Object.assign(existing, payload);
+  } else {
+    course.entries.push({ id: uid("ev"), createdAt: new Date().toISOString(), ...payload });
+  }
+  rememberEntryChoice(course, payload, behaviourEntry, expectationId);
   ui.capture = null;
   persist();
   showToast(`${behaviourEntry ? "Behaviour" : kindById(payload.kind).label} saved · ${levelById(payload.level).name}`);
@@ -2524,6 +2611,49 @@ function saveCapture(course) {
   const next = backToStudent ? studentHref(course.id, capture.studentId) : hrefFor(course.id);
   if ((location.hash || "#/") !== next) location.hash = next;
   else render();
+}
+
+async function saveMultipleEntries(course) {
+  const source = classEntrySource(course);
+  if (!expectationReady(course, source)) {
+    showToast("Choose an expectation, or write a custom one.");
+    return;
+  }
+  if (!source.touched) {
+    showToast("Choose a level.");
+    return;
+  }
+  const students = seatedStudents(course).filter((student) => ui.multi.ids.includes(student.id));
+  if (!students.length) {
+    showToast("Choose at least one student.");
+    return;
+  }
+  const preview = entryPreview(course, source);
+  const topic = preview.topic ? ` Topic: ${preview.topic}.` : "";
+  const summary = `${formatDate(source.date)} · ${preview.behaviourEntry ? "Behaviour · " : ""}${kindById(source.kind).label} · ${preview.label} · ${preview.level.name} · ${source.percent}%.${topic}`;
+  const names = students.map((student) => `<li>${esc(studentName(student))}</li>`).join("");
+  const ok = await confirmDetails({
+    title: `Create this entry for ${students.length} ${students.length === 1 ? "student" : "students"}?`,
+    body: `<p>${esc(summary)}</p><ul class="confirm-list">${names}</ul>`,
+    confirmLabel: "Create Entries",
+  });
+  if (!ok) return;
+  const prepared = preparedEntry(course, source);
+  if (prepared.error) {
+    showToast(prepared.error);
+    return;
+  }
+  const createdAt = new Date().toISOString();
+  for (const student of students) {
+    course.entries.push({ id: uid("ev"), createdAt, ...prepared.payload, studentId: student.id });
+  }
+  rememberEntryChoice(course, prepared.payload, prepared.behaviourEntry, prepared.expectationId);
+  ui.multi = null;
+  persist();
+  showToast(`${students.length} ${students.length === 1 ? "entry" : "entries"} saved · ${levelById(prepared.payload.level).name}`);
+  warnIfGoogleMissing();
+  scrollTilesToTop = true;
+  render();
 }
 
 function ensureMark(course, studentId) {
@@ -3026,6 +3156,59 @@ async function onClick(event) {
     ui.studentView = ui.studentView === "list" ? "tiles" : "list";
     scrollChooser = true;
     render();
+    return;
+  }
+  if (action === "set-weekly" && course) {
+    const count = Number(target.dataset.count);
+    if (count >= 0 && count <= 5 && course.weeklyTarget !== count) {
+      course.weeklyTarget = count;
+      persist();
+      render();
+    }
+    return;
+  }
+  if (action === "open-multi" && course) {
+    const source = classEntrySource(course);
+    if (!expectationReady(course, source)) {
+      showToast("Choose an expectation first.");
+      return;
+    }
+    if (!course.students.length) {
+      showToast("Add students before making a multiple entry.");
+      return;
+    }
+    ui.multi = ui.multi ? null : { kind: "observation", level: null, ids: [] };
+    render();
+    return;
+  }
+  if (action === "multi-kind" && ui.multi) {
+    ui.multi.kind = target.dataset.kind === "conversation" ? "conversation" : "observation";
+    render();
+    return;
+  }
+  if (action === "multi-level" && ui.multi) {
+    ui.multi.level = String(target.dataset.level);
+    render();
+    return;
+  }
+  if (action === "toggle-multi-student" && ui.multi && course) {
+    const id = target.dataset.student;
+    ui.multi.ids = ui.multi.ids.includes(id) ? ui.multi.ids.filter((item) => item !== id) : [...ui.multi.ids, id];
+    render();
+    return;
+  }
+  if (action === "multi-all" && ui.multi && course) {
+    ui.multi.ids = seatedStudents(course).map((student) => student.id);
+    render();
+    return;
+  }
+  if (action === "multi-clear" && ui.multi) {
+    ui.multi.ids = [];
+    render();
+    return;
+  }
+  if (action === "multi-review" && ui.multi && course) {
+    await saveMultipleEntries(course);
     return;
   }
   if (action === "reload-expectations" && course) {
@@ -3698,7 +3881,7 @@ function onChange(event) {
   }
   if (target.id === "weekly-target" && course) {
     const count = Number(target.value);
-    if (count >= 0 && count <= 10) {
+    if (count >= 0 && count <= 5) {
       course.weeklyTarget = count;
       persist();
       render();
@@ -4162,6 +4345,9 @@ function start() {
   });
   window.addEventListener("hashchange", () => render());
   window.addEventListener("resize", () => requestAnimationFrame(fitSeatTiles));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && syncStatus === "pending") scheduleDriveSync();
+  });
   const hash = location.hash || "";
   const bare = !hash || hash === "#" || hash === "#/";
   const course = courseById(db.lastCourseId) || db.courses[0];
@@ -4194,6 +4380,8 @@ async function resumeGoogle() {
     drivePull();
   } else if (!result?.error && result?.pending === "folder" && canListDrive(result.token?.scope)) {
     openDriveBrowser();
+  } else if (!result?.error && folder && token?.token && canListDrive(token.scope)) {
+    autoDriveSync();
   }
 }
 
