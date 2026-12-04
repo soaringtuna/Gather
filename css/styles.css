@@ -301,10 +301,10 @@ h2 { font-size: 1.05rem; }
 .page-entry:hover { background: #1a3494; color: white; }
 .page-evidence { background: #0f7a4b; color: white; }
 .page-evidence:hover { background: #0c6840; color: white; }
-.page-setup { background: #facc15; color: #121417; }
-.page-setup:hover { background: #eab308; color: #121417; }
-.page-tools { background: #6d28d9; color: white; }
-.page-tools:hover { background: #5b21b6; color: white; }
+.page-setup { background: #b91c1c; color: white; }
+.page-setup:hover { background: #991b1b; color: white; }
+.page-tools { background: #facc15; color: #121417; }
+.page-tools:hover { background: #eab308; color: #121417; }
 .shell.is-tools { background: #5b21b6; }
 .shell.is-tools .main,
 .shell.is-tools .appbar { background: #5b21b6; color: white; }
@@ -346,14 +346,6 @@ h2 { font-size: 1.05rem; }
 .shell.is-new select,
 .shell.is-new textarea { background: white; color: var(--ink); }
 .shell.is-new .ghost { color: white; border-color: rgba(255, 255, 255, 0.75); background: transparent; }
-.shell.is-roster { background: #e7f6ee; }
-.shell.is-roster .main { background: #e7f6ee; }
-.shell.is-roster .card,
-.shell.is-roster .panel { background: #d1fae5; }
-.shell.is-setup { background: #fff6d8; }
-.shell.is-setup .main { background: #fff6d8; }
-.shell.is-setup .card,
-.shell.is-setup .panel { background: #fef3c7; }
 .shell.is-capture { background: #e8eeff; }
 .shell.is-capture .main { background: #e8eeff; }
 .shell.is-capture .capture,
@@ -789,7 +781,7 @@ input[type="range"]::-webkit-slider-thumb {
 .entry-panel .percent-scale { color: white; }
 input[type="range"]::-moz-range-track { height: 6px; background: var(--paper-2); border-radius: 999px; }
 input[type="range"]::-moz-range-thumb { height: 28px; width: 28px; border-radius: 50%; background: var(--ink); border: 0; }
-.save-bar { position: sticky; bottom: 8px; width: 100%; min-height: 56px; font-size: 1.05rem; }
+.save-bar { position: sticky; bottom: 8px; width: 100%; min-height: 56px; font-size: 1.05rem; white-space: normal; line-height: 1.25; }
 .chosen { margin: 8px 0 0; padding: 10px 12px; background: var(--paper); border-radius: 8px; }
 .evidence-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .evidence-actions button { min-height: 48px; text-align: center; font-weight: 650; }

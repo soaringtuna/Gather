@@ -2365,6 +2365,16 @@ function ensureCapture(course, route) {
   };
 }
 
+function entrySaveLabel(course, capture) {
+  const student = course && capture ? studentById(course, capture.studentId) : null;
+  const name = student ? studentName(student) : "";
+  const forName = name ? ` for ${name}` : "";
+  const expectationOk = Boolean(course && capture && expectationReady(course, capture));
+  if (capture?.touched && expectationOk) return `Save Entry${forName}`;
+  if (expectationOk) return `Choose Level To Save Entry${forName}`;
+  return "No Expectation Selected";
+}
+
 function renderCapture(course, student) {
   const capture = ui.capture;
   const behaviourEntry = capture.record === "behaviour";
@@ -2372,7 +2382,7 @@ function renderCapture(course, student) {
   const behaviourSelected = behaviourEntry ? knownBehaviour(course, capture.expectationId) : null;
   const expectationOk = expectationReady(course, capture);
   const ready = capture.touched && expectationOk;
-  const saveLabel = ready ? "Save Entry" : expectationOk ? "Choose Level To Save Entry" : "No Expectation Selected";
+  const saveLabel = entrySaveLabel(course, capture);
   const expectationOptions = expectationMenu(course, behaviourEntry ? "" : capture.expectationId);
   const userWritten = isUserExpectation(selected);
   const chosenLevel = capture.touched ? levelById(capture.level) : null;
@@ -3571,7 +3581,7 @@ function syncSlider() {
   }
   const ready = capture.touched && course && expectationReady(course, capture);
   save.disabled = !ready;
-  save.textContent = ready ? "Save Entry" : course && expectationReady(course, capture) ? "Choose Level To Save Entry" : "No Expectation Selected";
+  save.textContent = entrySaveLabel(course, capture);
 }
 
 async function onClick(event) {
@@ -3642,9 +3652,19 @@ async function onClick(event) {
   if (action === "pick-word") return pickRandomWord();
   if (action === "grip") return;
   if (action === "toggle-seat-lock" && course) {
+    event.preventDefault();
     course.seatLocked = !course.seatLocked;
     persist();
-    render();
+    target.setAttribute("aria-pressed", course.seatLocked ? "true" : "false");
+    target.textContent = course.seatLocked ? "Unlock Seats" : "Lock Seats";
+    const plan = target.closest(".seat-plan");
+    if (plan) plan.classList.toggle("is-locked", course.seatLocked);
+    const note = plan?.querySelector(".seat-note");
+    if (note) note.textContent = course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them.";
+    const cols = document.getElementById("seat-columns");
+    const rows = document.getElementById("seat-rows");
+    if (cols) cols.disabled = course.seatLocked;
+    if (rows) rows.disabled = course.seatLocked;
     return;
   }
   if (action === "toggle-student-view") {
