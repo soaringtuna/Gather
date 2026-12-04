@@ -49,6 +49,9 @@ const COLUMNS = [
   "audio",
   "weekStartManual",
   "weekStartAnchor",
+  "seatLocked",
+  "sinceSnapshot",
+  "sinceCheckpointId",
 ];
 
 function cell(value) {
@@ -100,6 +103,7 @@ export function stateToCsv(state) {
       weekStart: course.weekStart || "",
       weekStartManual: course.weekStartManual ? "1" : "",
       weekStartAnchor: course.weekStartAnchor || "",
+      seatLocked: course.seatLocked ? "1" : "",
       expectationsManaged: course.expectationsManaged ? "1" : "",
       curriculumCitation: course.curriculumCitation || "",
     }));
@@ -186,6 +190,8 @@ export function stateToCsv(state) {
         markPercent: mark?.percent ?? "",
         markComment: mark?.comment || "",
         markLevelValue: mark?.levelValue ?? "",
+        sinceSnapshot: mark?.sinceSnapshot ? "1" : "",
+        sinceCheckpointId: mark?.sinceCheckpointId || "",
       }));
       for (const checkpoint of mark?.checkpoints || []) {
         lines.push(row({
@@ -297,6 +303,7 @@ export function stateFromCsv(text) {
       course.weekStart = value(record, "weekStart");
       course.weekStartManual = value(record, "weekStartManual") === "1";
       course.weekStartAnchor = value(record, "weekStartAnchor");
+      course.seatLocked = value(record, "seatLocked") === "1";
       course.expectationsManaged = value(record, "expectationsManaged") === "1";
       course.curriculumCitation = value(record, "curriculumCitation");
     } else if (type === "student") {
@@ -360,6 +367,8 @@ export function stateFromCsv(text) {
         percent: percent === "" ? null : Number(percent),
         comment: value(record, "markComment"),
         levelValue: levelValue === "" ? undefined : Number(levelValue),
+        sinceSnapshot: value(record, "sinceSnapshot") === "1",
+        sinceCheckpointId: value(record, "sinceCheckpointId"),
         checkpoints: existing,
       };
     } else if (type === "checkpoint") {

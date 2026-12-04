@@ -93,6 +93,7 @@ export function normalizeCourse(raw) {
     weekStart: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStart || "")) ? String(raw.weekStart) : "",
     weekStartManual: Boolean(raw?.weekStartManual),
     weekStartAnchor: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStartAnchor || "")) ? String(raw.weekStartAnchor) : "",
+    seatLocked: Boolean(raw?.seatLocked),
     students,
     expectations,
     behaviourExpectations: Array.isArray(raw?.behaviourExpectations) ? raw.behaviourExpectations.map(normalizeExpectation).filter(Boolean) : [],

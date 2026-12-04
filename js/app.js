@@ -1,7 +1,7 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=17";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=18";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=18";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=14";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=15";
 import {
   KINDS,
   LEVELS,
@@ -112,12 +112,70 @@ function showToast(message) {
   }, 2200);
 }
 
+const GUIDE_KEY = "class-record-guide-hidden";
+const GUIDE_STEPS = [
+  ["Add a class", "Open Class Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first."],
+  ["Add the class list", "In Class Setup, open Student List. Type one student on each line, then press Save Student List."],
+  ["Connect the curriculum", "In Class Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too."],
+  ["Add expectations", "In that same list, type any extra expectation on its own line, or press Load Learning Skills. Then press Save Expectation List."],
+  ["Connect a Google account", "In Class Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files."],
+  ["Choose a Drive folder", "After signing in, press Select Drive Folder. Pick the folder for this class, or make a new one, then press Use This Folder."],
+  ["Make the first entry", "Open Data Entry. Choose an expectation, tap a student tile, choose a level, and press Save Entry."],
+  ["Set a collection goal", "On the Data Entry page, use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date."],
+  ["Sync the class", "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own."],
+  ["Back up the CSV files", "In Class Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back."],
+];
+
+function guideHidden() {
+  return localStorage.getItem(GUIDE_KEY) === "1";
+}
+
+function showGuide(step = 0) {
+  const index = Math.min(GUIDE_STEPS.length - 1, Math.max(0, step));
+  const [title, body] = GUIDE_STEPS[index];
+  const last = index === GUIDE_STEPS.length - 1;
+  modalEl.classList.add("guide-dialog");
+  modalEl.innerHTML = `<div class="guide">
+    <h2>${esc(title)}</h2>
+    <p class="guide-step">Step ${index + 1} of ${GUIDE_STEPS.length}</p>
+    <p>${esc(body)}</p>
+    <label class="check"><input id="guide-hide" type="checkbox" ${guideHidden() ? "checked" : ""} /> Don't Show This Again</label>
+    <menu class="guide-actions">
+      <button type="button" class="ghost" data-action="guide-close">Close</button>
+      <button type="button" class="ghost" data-action="guide-prev" ${index === 0 ? "disabled" : ""}>Previous</button>
+      <button type="button" class="primary" data-action="guide-next">${last ? "Done" : "Next"}</button>
+    </menu>
+  </div>`;
+  modalEl.dataset.guideStep = String(index);
+  if (!modalEl.open) modalEl.showModal();
+}
+
+function onGuideClick(event) {
+  const action = event.target.closest?.("[data-action]")?.dataset.action;
+  if (!action || !action.startsWith("guide-")) return;
+  event.preventDefault();
+  const step = Number(modalEl.dataset.guideStep || 0);
+  if (action === "guide-close" || (action === "guide-next" && step >= GUIDE_STEPS.length - 1)) {
+    modalEl.close();
+    modalEl.classList.remove("guide-dialog");
+    return;
+  }
+  if (action === "guide-prev") showGuide(step - 1);
+  if (action === "guide-next") showGuide(step + 1);
+}
+
+function onGuideChange(event) {
+  if (event.target?.id !== "guide-hide") return;
+  if (event.target.checked) localStorage.setItem(GUIDE_KEY, "1");
+  else localStorage.removeItem(GUIDE_KEY);
+}
+
 function confirmAction(message, confirmLabel = "Delete") {
   return confirmDetails({ body: `<p>${esc(message)}</p>`, confirmLabel });
 }
 
 function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
-  modalEl.classList.remove("note-picker");
+  modalEl.classList.remove("note-picker", "guide-dialog");
   modalEl.innerHTML = `<form method="dialog">${title ? `<h2>${esc(title)}</h2>` : ""}${body}<menu>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
     <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(confirmLabel)}</button>
@@ -1334,10 +1392,20 @@ function paint(route, course) {
   const alignFold = scrollSetupFold;
   const alignStudentEntries = scrollStudentEntries && route.name === "student" && route.studentId === scrollStudentEntries ? scrollStudentEntries : "";
   const alignLevels = scrollLevelsToTop && route.name === "capture";
+  const intentionalScroll = alignTiles || alignChooser || alignEntry || alignLevels || Boolean(alignFold) || Boolean(alignStudentEntries);
+  const multiList = document.querySelector(".multi-list");
+  const keepMultiScroll = multiList ? multiList.scrollTop : null;
+  const pageScroll = window.scrollY;
   appEl.innerHTML = shell(route, course, body);
   paintSyncStatus();
+  if (!intentionalScroll) window.scrollTo(0, pageScroll);
   requestAnimationFrame(() => {
     fitSeatTiles();
+    if (keepMultiScroll != null) {
+      const nextList = document.querySelector(".multi-list");
+      if (nextList) nextList.scrollTop = keepMultiScroll;
+    }
+    if (!intentionalScroll) window.scrollTo(0, pageScroll);
     if (alignTiles) {
       scrollTilesToTop = false;
       scrollStudentListToTop();
@@ -1515,7 +1583,16 @@ function shell(route, course, body) {
   const header = switcher || courseLede
     ? `<header class="appbar"><div class="class-panel">${switcher}${status}</div></header>`
     : "";
-  return `<div class="shell ${capturing ? "is-capture" : ""}">
+  const screen = {
+    tools: "is-tools",
+    new: "is-new",
+    roster: "is-roster",
+    student: "is-roster",
+    setup: "is-setup",
+    home: "is-setup",
+    capture: "is-capture",
+  }[route.name] || "";
+  return `<div class="shell ${capturing ? "is-capture" : ""} ${screen}">
     ${brandBanner()}
     ${header}
     <div class="main">
@@ -2057,19 +2134,22 @@ function renderClass(course) {
     .map((student) => `<option value="${esc(student.id)}">${esc(studentName(student))}</option>`)
     .join("");
   const tileBlock = course.students.length
-    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">Drag tiles to rearrange them.</p>`
+    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them."}</p>`
     : `<p>Add your student to the list in Class Setup.</p>`;
   const seatControls = `<p class="tap-note">Tap a tile to add entry.</p>
       <div class="row seats-row">
-        <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" /></label>
-        <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" /></label>
+        <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
+        <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
       </div>`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
-    <section class="panel seat-plan">
+    <section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}">
       <div class="panel-head">
         <h2>STUDENT LIST</h2>
-        <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
+        <div class="panel-actions">
+          <button type="button" class="ghost" data-action="toggle-seat-lock" aria-pressed="${course.seatLocked ? "true" : "false"}">${course.seatLocked ? "Unlock Seats" : "Lock Seats"}</button>
+          <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
+        </div>
       </div>
       ${listView
         ? (course.students.length
@@ -2125,7 +2205,7 @@ function multiEntryPanel(course) {
     ? Math.min(chosen.max, Math.max(chosen.min, Math.round(Number(ui.multi.percent ?? chosen.midpoint))))
     : 0;
   const rows = students.length
-    ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}">${esc(studentName(student))}</button>`).join("")
+    ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}" aria-label="${esc(studentName(student))}">${esc(studentFirstName(student))}</button>`).join("")
     : `<p class="sub">Add students in Class Setup first.</p>`;
   return `<div class="multi-box">
     <p class="sub">${picked.size} ${picked.size === 1 ? "student" : "students"} selected.</p>
@@ -2143,6 +2223,10 @@ function multiEntryPanel(course) {
     <div class="multi-list" role="group" aria-label="Students for this entry">${rows}</div>
     <button type="button" class="primary full-button" data-action="multi-review">Review Entries</button>
   </div>`;
+}
+
+function studentFirstName(student) {
+  return (student?.preferredName || student?.firstName || "").trim() || "Student";
 }
 
 function classEntrySource(course) {
@@ -2429,7 +2513,7 @@ function studentReportPage(course, student) {
   const checkpointBlock = checkpoints.length
     ? `<h2>Checkpoints</h2><ul class="report-list">${checkpoints.map((item) => `<li><strong>${esc(item.name || "Checkpoint")}</strong>${item.date ? ` · ${esc(formatDate(item.date))}` : ""}${item.average != null && item.average !== "" ? ` · Average ${esc(Number(item.average).toFixed(1))}` : ""}${item.note ? ` · ${esc(item.note)}` : ""}</li>`).join("")}</ul>`
     : "";
-  const countLabel = `${averaged.length} ${averaged.length === 1 ? "assessment entry" : "assessment entries"}${summary.mark?.sinceSnapshot ? " since the last checkpoint" : ""}`;
+  const countLabel = `${averaged.length} ${averaged.length === 1 ? "assessment entry" : "assessment entries"}${summary.mark?.sinceSnapshot && checkpointForAverage(summary.mark) ? ` since ${checkpointForAverage(summary.mark).name}` : ""}`;
   const behaviourNote = summary.behaviour.length
     ? ` ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry is" : "entries are"} listed separately and not included in the average.`
     : "";
@@ -2649,6 +2733,18 @@ function shortMonthDay(iso) {
   return `${months[month - 1]} ${day}`;
 }
 
+function orderedCheckpoints(mark) {
+  return (Array.isArray(mark?.checkpoints) ? mark.checkpoints : [])
+    .filter((item) => item && (item.date || item.createdAt))
+    .sort((a, b) => String(a.date || a.createdAt).localeCompare(String(b.date || b.createdAt)) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+}
+
+function checkpointForAverage(mark) {
+  const items = orderedCheckpoints(mark);
+  if (!items.length) return null;
+  return items.find((item) => item.id && item.id === mark?.sinceCheckpointId) || latestCheckpoint(mark);
+}
+
 function latestCheckpoint(mark) {
   const items = (Array.isArray(mark?.checkpoints) ? mark.checkpoints : []).filter((item) => item && (item.date || item.createdAt));
   if (!items.length) return null;
@@ -2657,7 +2753,7 @@ function latestCheckpoint(mark) {
 
 function assessmentForAverage(entries, mark) {
   if (!mark?.sinceSnapshot) return entries;
-  const checkpoint = latestCheckpoint(mark);
+  const checkpoint = checkpointForAverage(mark);
   if (!checkpoint) return entries;
   const cutoff = String(checkpoint.createdAt || "");
   const day = String(checkpoint.date || "");
@@ -2747,7 +2843,9 @@ function renderStudent(course, student) {
   const mark = summary.mark || {};
   const averaged = assessmentForAverage(summary.assessment, mark);
   const average = averageLevel(averaged);
-  const sinceReady = Boolean(latestCheckpoint(mark));
+  const checkpoints = orderedCheckpoints(mark);
+  const sinceReady = checkpoints.length > 0;
+  const sinceCheckpoint = checkpointForAverage(mark);
   const chosen = chosenMark(mark, average);
   const levelButtons = LEVELS.filter((item) => item.id !== "0")
     .map((item) => `<button type="button" class="level-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="${item.id}" aria-pressed="${chosen.level?.id === item.id}" ${chosen.level ? "" : "disabled"}><b>${item.short}</b><small>${item.band}</small></button>`)
@@ -2786,9 +2884,10 @@ function renderStudent(course, student) {
     <section class="panel">
       <h2>Current Average Level</h2>
       <p class="sub">This is calculated as an average from assessment entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot.</p>
-      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> Use only entries since the last checkpoint</label>
+      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> Use only entries since a checkpoint</label>
+      ${mark.sinceSnapshot && sinceReady ? `<label class="field">Checkpoint<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="Checkpoint for the average">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(item.name)} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
       <p class="readout" id="level-readout">${average == null ? "No levels recorded yet" : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceReady ? ` Entries after ${esc(formatDate(latestCheckpoint(mark).date))} are included.` : ""}</p>
+      <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceCheckpoint ? ` Entries after ${esc(sinceCheckpoint.name)} on ${esc(formatDate(sinceCheckpoint.date))} are included.` : ""}</p>
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
       ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"` })}
@@ -3540,6 +3639,12 @@ async function onClick(event) {
   if (action === "pick-number") return pickRandomNumber();
   if (action === "pick-word") return pickRandomWord();
   if (action === "grip") return;
+  if (action === "toggle-seat-lock" && course) {
+    course.seatLocked = !course.seatLocked;
+    persist();
+    render();
+    return;
+  }
   if (action === "toggle-student-view") {
     ui.studentView = ui.studentView === "list" ? "tiles" : "list";
     scrollTilesToTop = true;
@@ -4202,7 +4307,23 @@ function onChange(event) {
   if (target.id === "since-snapshot") {
     const studentId = target.dataset.student;
     if (course && studentId) {
-      ensureMark(course, studentId).sinceSnapshot = target.checked;
+      const record = ensureMark(course, studentId);
+      record.sinceSnapshot = target.checked;
+      if (target.checked && !record.sinceCheckpointId) {
+        const latest = latestCheckpoint(record);
+        if (latest?.id) record.sinceCheckpointId = latest.id;
+      }
+      persist();
+      render();
+    }
+    return;
+  }
+  if (target.id === "since-checkpoint") {
+    const studentId = target.dataset.student;
+    if (course && studentId && target.value) {
+      const record = ensureMark(course, studentId);
+      record.sinceSnapshot = true;
+      record.sinceCheckpointId = target.value;
       persist();
       render();
     }
@@ -4252,7 +4373,7 @@ function onChange(event) {
     render();
     return;
   }
-  if (target.id === "seat-columns" && course) {
+  if (target.id === "seat-columns" && course && !course.seatLocked) {
     const columns = Number(target.value);
     if (columns >= 2 && columns <= 8) {
       course.seatColumns = columns;
@@ -4261,7 +4382,7 @@ function onChange(event) {
     }
     return;
   }
-  if (target.id === "seat-rows" && course) {
+  if (target.id === "seat-rows" && course && !course.seatLocked) {
     const rows = Number(target.value);
     if (rows >= 1 && rows <= 8) {
       course.seatRows = rows;
@@ -4566,6 +4687,8 @@ function onPointerDown(event) {
   loadingExpectations = false;
   const tile = event.target.closest(".floor .tile[data-student]");
   if (!tile) return;
+  const course = courseById(parseRoute().courseId);
+  if (course?.seatLocked) return;
   drag = { id: tile.dataset.student, pointerId: event.pointerId, moved: false, x: event.clientX, y: event.clientY };
 }
 
@@ -4736,6 +4859,8 @@ function start() {
   const firstLaunch = !db.courses.length && !db.ready;
   if (firstLaunch) ensureStarterCourse();
   else if (!saved) persist();
+  modalEl.addEventListener("click", onGuideClick);
+  modalEl.addEventListener("change", onGuideChange);
   appEl.addEventListener("click", onClick);
   appEl.addEventListener("submit", onSubmit);
   appEl.addEventListener("change", onChange);
@@ -4764,10 +4889,11 @@ function start() {
   if (!course) {
     const path = (location.hash || "#/").replace(/\?.*$/, "");
     if (!["#/setup", "#/class", "#/roster", "#/tools", "#/new", "#/new/"].includes(path)) location.hash = "#/setup";
-    else render();
   } else if (bare || (firstLaunch && (hash === "#/new" || hash === "#/new/"))) {
     location.hash = hrefFor(course.id, firstLaunch ? "setup" : "class");
-  } else render();
+  }
+  render();
+  if (!guideHidden()) requestAnimationFrame(() => showGuide(0));
   resumeGoogle();
 }
 
