@@ -1,7 +1,7 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=16";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=17";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=18";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=13";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=14";
 import {
   KINDS,
   LEVELS,
@@ -117,6 +117,7 @@ function confirmAction(message, confirmLabel = "Delete") {
 }
 
 function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
+  modalEl.classList.remove("note-picker");
   modalEl.innerHTML = `<form method="dialog">${title ? `<h2>${esc(title)}</h2>` : ""}${body}<menu>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
     <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(confirmLabel)}</button>
@@ -125,6 +126,359 @@ function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
   return new Promise((resolve) => {
     modalEl.addEventListener("close", () => resolve(modalEl.returnValue === "ok"), { once: true });
   });
+}
+
+function chooseNoteMode() {
+  modalEl.classList.add("note-picker");
+  modalEl.innerHTML = `<form method="dialog"><h2>Add Note</h2><p>Write your own note, or choose a suggested comment for this course.</p><menu class="stack-menu">
+    <button class="primary" value="custom" type="submit">Custom</button>
+    <button class="primary" value="suggested" type="submit">Suggested</button>
+    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  </menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => resolve(modalEl.returnValue || "cancel"), { once: true });
+  });
+}
+
+function noteWordCount(text) {
+  return String(text || "").trim().split(/\s+/).filter(Boolean).length;
+}
+
+function fitNote(text) {
+  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean).slice(0, 9);
+  if (!words.length) return "";
+  const sentence = words.join(" ");
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+const NOTE_SKIP = new Set(["a", "an", "the", "to", "for", "of", "in", "on", "with", "and", "or", "their", "own", "during", "before", "after", "about", "from", "into", "that", "this", "when", "what", "class", "task", "work", "one", "next", "part"]);
+
+const NOTE_EVIDENCE = {
+  commitment: [
+    "Had the materials ready for {topic}",
+    "Came back to {topic} after a break",
+    "Finished the agreed part of {topic}",
+    "Brought the missing item for {topic}",
+    "Started {topic} without a reminder",
+    "Stayed after class to finish {topic}",
+    "Put the supplies away after {topic}",
+    "Remembered the next step for {topic}",
+    "Told me when {topic} was complete",
+    "Checked the list before starting {topic}",
+  ],
+  timing: [
+    "Handed {topic} in before the end",
+    "Finished {topic} with time to spare",
+    "Asked how much time {topic} had",
+    "Started {topic} early enough to finish",
+    "Turned {topic} in without rushing",
+    "Watched the clock during {topic}",
+    "Named when {topic} would be done",
+    "Saved a minute to check {topic}",
+    "Used the last minutes on {topic}",
+    "Did not leave {topic} to the end",
+  ],
+  conduct: [
+    "Kept working when {topic} got loud",
+    "Used a quiet voice during {topic}",
+    "Returned to {topic} after a distraction",
+    "Waited for a turn during {topic}",
+    "Stayed in the work area for {topic}",
+    "Stopped a side talk during {topic}",
+    "Accepted a correction during {topic}",
+    "Settled quickly and began {topic}",
+    "Left the space ready after {topic}",
+    "Kept hands on the task during {topic}",
+  ],
+  planning: [
+    "Laid the steps out before {topic}",
+    "Did the first step of {topic} first",
+    "Kept the pieces of {topic} in order",
+    "Checked the steps halfway through {topic}",
+    "Grouped the materials for {topic}",
+    "Wrote a short order for {topic}",
+    "Moved to the next step in {topic}",
+    "Knew which part of {topic} came next",
+    "Set the tools out for {topic}",
+    "Matched the steps while doing {topic}",
+  ],
+  resources: [
+    "Found the right material for {topic}",
+    "Chose a useful source for {topic}",
+    "Located what was needed for {topic}",
+    "Used the class notes for {topic}",
+    "Picked the right tool for {topic}",
+    "Replaced a missing item for {topic}",
+    "Checked the label before {topic}",
+    "Brought an extra resource for {topic}",
+    "Pointed to the page needed for {topic}",
+    "Shared a material during {topic}",
+  ],
+  independence: [
+    "Worked on {topic} without extra help",
+    "Figured out the next step in {topic}",
+    "Checked their own progress on {topic}",
+    "Continued {topic} while I helped others",
+    "Reread the directions for {topic}",
+    "Solved a snag in {topic} alone",
+    "Needed help only once with {topic}",
+    "Kept going on {topic} without checking in",
+    "Used the model to continue {topic}",
+    "Started {topic} from the written steps",
+  ],
+  collaboration: [
+    "Let a partner speak first about {topic}",
+    "Added to a classmate's idea about {topic}",
+    "Took a fair part of {topic}",
+    "Helped with one step of {topic}",
+    "Listened before answering about {topic}",
+    "Settled a disagreement about {topic}",
+    "Shared the materials during {topic}",
+    "Asked a partner a question about {topic}",
+    "Built on someone else's idea for {topic}",
+    "Waited, then contributed to {topic}",
+  ],
+  initiative: [
+    "Tried a second way to do {topic}",
+    "Offered a new idea for {topic}",
+    "Started {topic} before being asked",
+    "Asked a curious question about {topic}",
+    "Volunteered to show {topic}",
+    "Suggested an improvement to {topic}",
+    "Looked up an extra example of {topic}",
+    "Tried {topic} again a different way",
+    "Invited a classmate to try {topic}",
+    "Took a careful risk with {topic}",
+  ],
+  regulation: [
+    "Set a small goal for {topic}",
+    "Noticed a mistake and fixed {topic}",
+    "Named what to change in {topic}",
+    "Chose a strategy for {topic}",
+    "Kept trying when {topic} got hard",
+    "Asked for help during {topic}",
+    "Checked progress partway through {topic}",
+    "Said what went well in {topic}",
+    "Paused and tried {topic} again",
+    "Changed the approach during {topic}",
+  ],
+  safety: [
+    "Put the guard on before {topic}",
+    "Named the hazard before {topic}",
+    "Wore the right gear for {topic}",
+    "Measured twice before {topic}",
+    "Asked before starting the machine for {topic}",
+    "Kept fingers clear during {topic}",
+    "Swept the area after {topic}",
+    "Checked the cord before {topic}",
+    "Pointed out a risk during {topic}",
+    "Waited for the all-clear before {topic}",
+  ],
+  literacy: [
+    "Pointed to a line about {topic}",
+    "Explained {topic} in their own words",
+    "Used a precise word for {topic}",
+    "Read a short part about {topic}",
+    "Wrote one clear sentence about {topic}",
+    "Cited a text detail about {topic}",
+    "Asked what a word in {topic} meant",
+    "Revised one sentence about {topic}",
+    "Connected {topic} to the reading",
+    "Summarized {topic} for a partner",
+  ],
+  quantitative: [
+    "Showed the steps used in {topic}",
+    "Checked the units in {topic}",
+    "Explained why the {topic} answer fit",
+    "Drew a diagram for {topic}",
+    "Estimated before calculating {topic}",
+    "Caught an error in {topic}",
+    "Labeled the diagram for {topic}",
+    "Compared two results for {topic}",
+    "Used a formula correctly for {topic}",
+    "Talked through the calculation for {topic}",
+  ],
+  inquiry: [
+    "Asked a testable question about {topic}",
+    "Recorded one observation about {topic}",
+    "Named a source used for {topic}",
+    "Compared two findings about {topic}",
+    "Wrote down the data for {topic}",
+    "Suggested a reason for {topic}",
+    "Checked the method used for {topic}",
+    "Noted a pattern in {topic}",
+    "Explained the evidence for {topic}",
+    "Revised the question about {topic}",
+  ],
+  movement: [
+    "Demonstrated the movement for {topic}",
+    "Gave a teammate space during {topic}",
+    "Recovered and rejoined {topic}",
+    "Followed the cue during {topic}",
+    "Kept a safe distance during {topic}",
+    "Explained the rule during {topic}",
+    "Tried the skill again in {topic}",
+    "Encouraged a teammate during {topic}",
+    "Controlled the landing during {topic}",
+    "Used the ready position for {topic}",
+  ],
+  general: [
+    "Explained one detail of {topic}",
+    "Pointed out an important part of {topic}",
+    "Corrected a mistake in {topic}",
+    "Asked a specific question about {topic}",
+    "Showed the finished piece of {topic}",
+    "Compared two ideas about {topic}",
+    "Used an example while discussing {topic}",
+    "Stayed with {topic} through that step",
+    "Wrote the next step for {topic}",
+    "Helped a classmate with part of {topic}",
+  ],
+};
+
+const NOTE_PARTIAL = [
+  "Needed a prompt to begin {topic}",
+  "Stopped partway through {topic}",
+  "Waited for directions during {topic}",
+  "Missed one step in {topic}",
+  "Asked what to do next for {topic}",
+  "Finished only part of {topic}",
+  "Returned to {topic} after drifting",
+  "Needed one example before {topic}",
+  "Corrected {topic} after a reminder",
+  "Checked {topic} again after feedback",
+];
+
+function noteTopic(topic) {
+  return (String(topic || "").match(/[A-Za-z0-9']+/g) || []).slice(0, 3).join(" ");
+}
+
+function noteContentWords(text) {
+  return (String(text || "").toLowerCase().match(/[a-z']+/g) || []).filter((word) => word.length > 3 && !NOTE_SKIP.has(word));
+}
+
+function noteRepeatsExpectation(note, expectation) {
+  const source = new Set(noteContentWords(expectation));
+  if (!source.size) return false;
+  const hits = noteContentWords(note).filter((word) => source.has(word));
+  return hits.length >= 2;
+}
+
+function evidenceTheme(text) {
+  const value = String(text || "").toLowerCase();
+  if (/safe|hazard|tool|equipment|machine|guard/.test(value)) return "safety";
+  if (/commit|reliab|responsib/.test(value)) return "commitment";
+  if (/deadline|submit|on time|punctual/.test(value)) return "timing";
+  if (/behaviour|behavior|conduct/.test(value)) return "conduct";
+  if (/plan|organ|priorit|steps/.test(value)) return "planning";
+  if (/resource|material|source/.test(value)) return "resources";
+  if (/independent|supervision|instruction|little help/.test(value)) return "independence";
+  if (/collaborat|group|peer|share|conflict|classmate|partner/.test(value)) return "collaboration";
+  if (/initiative|curios|new approach|new idea|risk/.test(value)) return "initiative";
+  if (/goal|strateg|persever|reflect|help when|self-reg/.test(value)) return "regulation";
+  if (/read|write|text|oral|paragraph|sentence|media/.test(value)) return "literacy";
+  if (/calculat|measure|equation|graph|diagram|formula|data/.test(value)) return "quantitative";
+  if (/investigat|research|inquiry|experiment|hypothesis/.test(value)) return "inquiry";
+  if (/movement|fitness|physic|teammate|game|skill/.test(value)) return "movement";
+  if (/design|sketch|model|prototype/.test(value)) return "planning";
+  return "";
+}
+
+function subjectTheme(code) {
+  const prefix = String(code || "").trim().toUpperCase().slice(0, 3);
+  return {
+    TAS: "safety", TCJ: "safety", TDJ: "safety", TTJ: "safety", TWJ: "safety",
+    ENG: "literacy", ESL: "literacy",
+    PPL: "movement", PAF: "movement", PAD: "movement",
+    MTH: "quantitative", MPM: "quantitative", MFM: "quantitative",
+    SNC: "inquiry", SBI: "inquiry", SCH: "inquiry", SPH: "inquiry",
+    HSP: "inquiry", HHS: "inquiry", HSE: "inquiry",
+  }[prefix] || "general";
+}
+
+function realizeNote(line, topic) {
+  return fitNote(String(line).replaceAll("{topic}", topic || "the task"));
+}
+
+function suggestNoteList({ topic, level, selected, kind, code }) {
+  const topicBit = noteTopic(topic);
+  const theme = evidenceTheme(selected) || subjectTheme(code);
+  const spoken = /^(asked|explained|told|named|said|suggested|talked|summarized|offered|cited)/i;
+  const pool = [...(NOTE_EVIDENCE[theme] || NOTE_EVIDENCE.general)];
+  if (level === "0" || level === "1" || level === "2") pool.unshift(...NOTE_PARTIAL);
+  const ranked = kind === "conversation"
+    ? [...pool.filter((line) => spoken.test(line)), ...pool.filter((line) => !spoken.test(line))]
+    : pool;
+  const notes = [];
+  const seen = new Set();
+  for (const line of ranked) {
+    const note = realizeNote(line, topicBit);
+    const key = note.toLowerCase();
+    if (!note || noteWordCount(note) >= 10 || seen.has(key) || noteRepeatsExpectation(note, selected)) continue;
+    seen.add(key);
+    notes.push(note);
+    if (notes.length === 10) break;
+  }
+  return notes;
+}
+
+function captureExpectationText(course, capture) {
+  if (!capture?.expectationId) return "";
+  if (capture.record === "behaviour") {
+    const behaviour = knownBehaviour(course, capture.expectationId);
+    return expectationDescription(behaviour?.detail) || behaviour?.label || "";
+  }
+  if (capture.expectationId === "custom") return String(capture.customText || "").trim();
+  const found = knownExpectation(course, capture.expectationId);
+  return expectationDescription(found?.detail) || found?.label || "";
+}
+
+function buildSuggestedNotes(course) {
+  const capture = ui.capture;
+  return suggestNoteList({
+    topic: sessionOn(course, capture?.date || ui.date)?.topic || "",
+    level: capture?.touched ? capture.level : "",
+    selected: captureExpectationText(course, capture),
+    kind: capture?.kind || "observation",
+    code: course?.code || "",
+  });
+}
+
+function openNoteField() {
+  if (!ui.capture) return;
+  ui.capture.showNote = true;
+  render();
+  document.getElementById("entry-note")?.focus();
+}
+
+async function offerSuggestedNotes(course) {
+  const notes = buildSuggestedNotes(course);
+  if (!ui.capture) return;
+  if (!notes.length) {
+    showToast("No suggested notes were ready. Write your own.");
+    openNoteField();
+    return;
+  }
+  modalEl.classList.add("note-picker");
+  modalEl.innerHTML = `<form method="dialog"><h2>Suggested Notes</h2><p>Choose a detail about what you saw or heard. Each comment is under ten words.</p><menu class="stack-menu note-suggestions">
+    ${notes.map((note, index) => `<button class="ghost" value="${index}" type="submit">${esc(note)}</button>`).join("")}
+    <button class="ghost" value="custom" type="submit">Custom</button>
+    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  </menu></form>`;
+  if (!modalEl.open) modalEl.showModal();
+  const choice = await new Promise((resolve) => {
+    modalEl.addEventListener("close", () => resolve(modalEl.returnValue || "cancel"), { once: true });
+  });
+  if (!ui.capture) return;
+  if (choice === "custom") {
+    openNoteField();
+    return;
+  }
+  const index = Number(choice);
+  if (!Number.isInteger(index) || !notes[index]) return;
+  ui.capture.note = notes[index];
+  openNoteField();
 }
 
 function persist() {
@@ -885,10 +1239,18 @@ function ensureStarterCourse() {
   return course;
 }
 
+function isNewEntryHash(hash) {
+  const path = String(hash || "").replace(/^#/, "").split("?")[0];
+  const parts = path.split("/").filter(Boolean);
+  return parts[0] === "c" && parts[2] === "capture" && Boolean(parts[3]) && !parts[4];
+}
+
 function render() {
   const route = parseRoute();
   const hash = location.hash;
-  if (hash !== paintedHash && route.name === "capture" && !route.entryId) scrollLevelsToTop = true;
+  const previousHash = paintedHash;
+  if (hash !== previousHash && route.name === "capture" && !route.entryId) scrollLevelsToTop = true;
+  if (hash !== previousHash && route.name === "class" && isNewEntryHash(previousHash)) scrollTilesToTop = true;
   paintedHash = hash;
   if (route.name !== "capture") discardVoiceNote();
   if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) {
@@ -990,7 +1352,7 @@ function paint(route, course) {
     }
     if (alignLevels) {
       scrollLevelsToTop = false;
-      scrollOpenedPanel(document.querySelector(".capture .level-row"));
+      scrollOpenedPanel(document.querySelector(".capture .evidence-actions"));
     }
     if (alignFold) {
       scrollSetupFold = "";
@@ -1625,7 +1987,17 @@ function mondayOnOrBefore(iso) {
 }
 
 function weekStartFor(course) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(course?.weekStart || "") ? course.weekStart : mondayOnOrBefore(todayISO());
+  const monday = mondayOnOrBefore(todayISO());
+  if (!course) return monday;
+  const stored = /^\d{4}-\d{2}-\d{2}$/.test(course.weekStart || "") ? course.weekStart : "";
+  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(course.weekStartAnchor || "") ? course.weekStartAnchor : "";
+  if (course.weekStartManual && stored && anchor === monday) return stored;
+  if (stored === monday && !course.weekStartManual && anchor === monday) return monday;
+  course.weekStart = monday;
+  course.weekStartManual = false;
+  course.weekStartAnchor = monday;
+  persist();
+  return monday;
 }
 
 function weeklyEntryCount(course, studentId, start) {
@@ -1730,9 +2102,15 @@ function renderClass(course) {
           ${[0, 1, 2, 3, 4, 5].map((count) => `<button type="button" class="goal-pick${count === target ? " is-selected" : ""}" data-action="set-weekly" data-count="${count}" aria-pressed="${count === target ? "true" : "false"}">${count}</button>`).join("")}
         </div>
       </div>
-      <p class="week-note">${target ? `Each tile turns yellow until the student has ${target} observation${target === 1 ? "" : "s"} this week, then green.` : "Choose 1 to 5 to track observations this week. At 0, tiles stay grey."}</p>
+      <p class="week-note">${target ? `Each tile turns yellow until the student has ${target} observation${target === 1 ? "" : "s"} this week, then green.` : "Choose your goal for number of entries per student for the week."}</p>
     </section>
   </div>`;
+}
+
+function percentSlider({ id, min, max, value, disabled, attrs = "" }) {
+  const low = Number(min);
+  const high = Number(max);
+  return `<label class="field">Percentage<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="Percentage" /><span class="percent-scale"><span>${low}%</span><span>${high}%</span></span></label>`;
 }
 
 function multiEntryPanel(course) {
@@ -1742,6 +2120,10 @@ function multiEntryPanel(course) {
   const levelButtons = LEVELS.filter((item) => item.id !== "0")
     .map((item) => `<button type="button" class="level-btn" data-action="multi-level" data-level="${item.id}" aria-pressed="${ui.multi.level === item.id}"><b>${item.short}</b><small>${item.band}</small></button>`)
     .join("");
+  const chosen = levelById(ui.multi.level);
+  const percent = chosen
+    ? Math.min(chosen.max, Math.max(chosen.min, Math.round(Number(ui.multi.percent ?? chosen.midpoint))))
+    : 0;
   const rows = students.length
     ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}">${esc(studentName(student))}</button>`).join("")
     : `<p class="sub">Add students in Class Setup first.</p>`;
@@ -1752,6 +2134,8 @@ function multiEntryPanel(course) {
     </div>
     <div class="level-row">${levelButtons}</div>
     <button type="button" class="chip-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">Below Level 1 · Under 50%</button>
+    ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen })}
+    <p class="readout" id="multi-percent-readout">${chosen ? `${percent}%` : "Choose a level"}</p>
     <div class="multi-tools">
       <button type="button" class="ghost" data-action="multi-all">Select All</button>
       <button type="button" class="ghost" data-action="multi-clear">Clear</button>
@@ -1771,6 +2155,10 @@ function classEntrySource(course) {
   const useCustom = !useBehaviour && focusId === "custom";
   const found = useBehaviour || useCustom ? null : knownExpectation(course, focusId);
   const level = levelById(ui.multi?.level);
+  let percent = Number(ui.multi?.percent);
+  if (!level) percent = 75;
+  else if (!Number.isFinite(percent)) percent = level.midpoint;
+  else percent = Math.min(level.max, Math.max(level.min, Math.round(percent)));
   return {
     date: ui.date,
     kind: ui.multi?.kind || "observation",
@@ -1779,7 +2167,7 @@ function classEntrySource(course) {
     customText: useCustom ? draft.text : (isUserExpectation(found) ? (found.detail || found.label || "") : ""),
     saveCustom: useCustom ? draft.saveCustom : true,
     level: level ? level.id : null,
-    percent: level ? level.midpoint : 75,
+    percent,
     touched: Boolean(level),
     note: "",
     photo: "",
@@ -1952,7 +2340,7 @@ function renderCapture(course, student) {
     <section class="dock ${capture.touched ? "is-set" : ""}">
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">Below Level 1 · Under 50%</button>
-      <label class="field">Percentage<input id="entry-percent" type="range" min="${chosenLevel ? chosenLevel.min : 0}" max="${chosenLevel ? chosenLevel.max : 100}" step="1" value="${entryPercent}" ${capture.touched ? "" : "disabled"} aria-label="Percentage" /></label>
+      ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched })}
       <p class="readout" id="entry-percent-readout">${capture.touched ? `${entryPercent}%` : "Choose a level"}</p>
       <a class="ghost full-button cancel-entry" href="${backHref}">Cancel</a>
       <button id="save-entry" class="save-bar save" type="submit" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
@@ -2403,7 +2791,7 @@ function renderStudent(course, student) {
       <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceReady ? ` Entries after ${esc(formatDate(latestCheckpoint(mark).date))} are included.` : ""}</p>
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
-      <label class="field">Percentage<input id="percent-slider" data-student="${esc(student.id)}" type="range" min="${chosen.level ? chosen.level.min : 0}" max="${chosen.level ? chosen.level.max : 100}" step="1" value="${chosen.percent ?? 0}" ${chosen.level ? "" : "disabled"} /></label>
+      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"` })}
       <p class="readout" id="percent-readout">${chosen.percent == null ? "" : `${chosen.percent}%`}</p>
       ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">Use The Average</button>` : ""}
       <label class="field">Notes<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
@@ -3154,7 +3542,7 @@ async function onClick(event) {
   if (action === "grip") return;
   if (action === "toggle-student-view") {
     ui.studentView = ui.studentView === "list" ? "tiles" : "list";
-    scrollChooser = true;
+    scrollTilesToTop = true;
     render();
     return;
   }
@@ -3177,7 +3565,7 @@ async function onClick(event) {
       showToast("Add students before making a multiple entry.");
       return;
     }
-    ui.multi = ui.multi ? null : { kind: "observation", level: null, ids: [] };
+    ui.multi = ui.multi ? null : { kind: "observation", level: null, percent: null, ids: [] };
     render();
     return;
   }
@@ -3187,7 +3575,10 @@ async function onClick(event) {
     return;
   }
   if (action === "multi-level" && ui.multi) {
-    ui.multi.level = String(target.dataset.level);
+    const level = levelById(target.dataset.level);
+    if (!level) return;
+    ui.multi.level = level.id;
+    ui.multi.percent = level.midpoint;
     render();
     return;
   }
@@ -3385,9 +3776,17 @@ async function onClick(event) {
     return;
   }
   if (action === "add-note" && ui.capture) {
-    ui.capture.showNote = true;
-    render();
-    document.getElementById("entry-note")?.focus();
+    if (ui.capture.entryId) {
+      openNoteField();
+      return;
+    }
+    const mode = await chooseNoteMode();
+    if (!ui.capture || mode === "cancel") return;
+    if (mode === "custom") {
+      openNoteField();
+      return;
+    }
+    await offerSuggestedNotes(course);
     return;
   }
   if (action === "remove-photo" && ui.capture) {
@@ -3874,6 +4273,8 @@ function onChange(event) {
   if (target.id === "week-start" && course) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(target.value)) {
       course.weekStart = target.value;
+      course.weekStartManual = true;
+      course.weekStartAnchor = mondayOnOrBefore(todayISO());
       persist();
       render();
     }
@@ -4084,6 +4485,15 @@ function onInput(event) {
   if (target.id === "class-custom-expectation") {
     const courseId = parseRoute().courseId;
     if (courseId) classDraft(courseId).text = target.value;
+    return;
+  }
+  if (target.id === "multi-percent" && ui.multi) {
+    const level = levelById(ui.multi.level);
+    let value = Math.round(Number(target.value));
+    if (level) value = Math.min(level.max, Math.max(level.min, value));
+    ui.multi.percent = value;
+    const readout = document.getElementById("multi-percent-readout");
+    if (readout) readout.textContent = `${value}%`;
     return;
   }
   if (!ui.capture) return;

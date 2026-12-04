@@ -91,6 +91,8 @@ export function normalizeCourse(raw) {
     seatRows: Number(raw?.seatRows) >= 1 && Number(raw?.seatRows) <= 8 ? Math.round(Number(raw.seatRows)) : Math.max(1, Math.min(8, Math.ceil(students.length / (columns >= 2 && columns <= 8 ? columns : 4)) || 1)),
     weeklyTarget: Number.isInteger(Number(raw?.weeklyTarget)) && Number(raw.weeklyTarget) > 0 ? Math.min(5, Number(raw.weeklyTarget)) : 0,
     weekStart: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStart || "")) ? String(raw.weekStart) : "",
+    weekStartManual: Boolean(raw?.weekStartManual),
+    weekStartAnchor: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStartAnchor || "")) ? String(raw.weekStartAnchor) : "",
     students,
     expectations,
     behaviourExpectations: Array.isArray(raw?.behaviourExpectations) ? raw.behaviourExpectations.map(normalizeExpectation).filter(Boolean) : [],

@@ -47,6 +47,8 @@ const COLUMNS = [
   "curriculumCitation",
   "record",
   "audio",
+  "weekStartManual",
+  "weekStartAnchor",
 ];
 
 function cell(value) {
@@ -96,6 +98,8 @@ export function stateToCsv(state) {
       seatRows: course.seatRows || "",
       weeklyTarget: course.weeklyTarget || "",
       weekStart: course.weekStart || "",
+      weekStartManual: course.weekStartManual ? "1" : "",
+      weekStartAnchor: course.weekStartAnchor || "",
       expectationsManaged: course.expectationsManaged ? "1" : "",
       curriculumCitation: course.curriculumCitation || "",
     }));
@@ -291,6 +295,8 @@ export function stateFromCsv(text) {
       course.seatRows = Number(value(record, "seatRows")) || "";
       course.weeklyTarget = Number(value(record, "weeklyTarget")) || 0;
       course.weekStart = value(record, "weekStart");
+      course.weekStartManual = value(record, "weekStartManual") === "1";
+      course.weekStartAnchor = value(record, "weekStartAnchor");
       course.expectationsManaged = value(record, "expectationsManaged") === "1";
       course.curriculumCitation = value(record, "curriculumCitation");
     } else if (type === "student") {
