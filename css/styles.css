@@ -19,7 +19,17 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; }
+html {
+  margin: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { margin: 0; max-width: 100%; touch-action: pan-y; }
+input[type="range"] { touch-action: pan-x; }
 #app { width: 100%; max-width: 800px; margin: 0 auto; }
 body {
   min-height: 100vh;
@@ -305,35 +315,6 @@ h2 { font-size: 1.05rem; }
 .page-setup:hover { background: #991b1b; color: white; }
 .page-tools { background: #facc15; color: #121417; }
 .page-tools:hover { background: #eab308; color: #121417; }
-.shell.is-tools { background: #5b21b6; }
-.shell.is-tools .main,
-.shell.is-tools .appbar { background: #5b21b6; color: white; }
-.shell.is-tools .appbar,
-.shell.is-tools .appbar .lede,
-.shell.is-tools .appbar .sub,
-.shell.is-tools .sync-icon { color: white; }
-.shell.is-tools .class-pick select { background: white; color: var(--ink); }
-.shell.is-tools .card,
-.shell.is-tools .tool-fold { background: #4c1d95; color: white; }
-.shell.is-tools h1,
-.shell.is-tools h2,
-.shell.is-tools h3,
-.shell.is-tools p,
-.shell.is-tools label,
-.shell.is-tools li,
-.shell.is-tools summary,
-.shell.is-tools .sub { color: white; }
-.shell.is-tools input,
-.shell.is-tools select,
-.shell.is-tools textarea { background: white; color: var(--ink); }
-.shell.is-tools .ghost { color: white; border-color: rgba(255, 255, 255, 0.75); background: transparent; }
-.shell.is-tools .ghost:hover,
-.shell.is-tools .ghost:focus { background: rgba(255, 255, 255, 0.14); color: white; }
-.shell.is-tools .picker-names span,
-.shell.is-tools .group-card { background: rgba(255, 255, 255, 0.14); color: white; border-color: rgba(255, 255, 255, 0.35); }
-.shell.is-tools .picker-names span.is-picked { background: white; color: #4c1d95; border-color: white; }
-.shell.is-tools .group-card h3,
-.shell.is-tools .group-card li { color: white; }
 .shell.is-new { background: #213faf; }
 .shell.is-new .main { background: #213faf; color: white; }
 .shell.is-new .course-heading h1,

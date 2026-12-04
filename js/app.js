@@ -4875,12 +4875,29 @@ function onFocusOut(event) {
   syncStudentList(course, target.value, { render: false });
 }
 
+function holdViewport() {
+  const stopPinch = (event) => {
+    if (event.touches && event.touches.length > 1) event.preventDefault();
+  };
+  document.addEventListener("touchmove", stopPinch, { passive: false });
+  document.addEventListener("gesturestart", (event) => event.preventDefault(), { passive: false });
+  document.addEventListener("gesturechange", (event) => event.preventDefault(), { passive: false });
+  window.addEventListener("wheel", (event) => {
+    if (event.ctrlKey) event.preventDefault();
+  }, { passive: false });
+  window.addEventListener("keydown", (event) => {
+    const zoomKey = event.key === "+" || event.key === "-" || event.key === "=" || event.key === "0";
+    if ((event.ctrlKey || event.metaKey) && zoomKey) event.preventDefault();
+  });
+}
+
 function start() {
   const saved = loadState();
   db = saved || emptyState();
   const firstLaunch = !db.courses.length && !db.ready;
   if (firstLaunch) ensureStarterCourse();
   else if (!saved) persist();
+  holdViewport();
   modalEl.addEventListener("click", onGuideClick);
   modalEl.addEventListener("change", onGuideChange);
   appEl.addEventListener("click", onClick);
