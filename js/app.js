@@ -113,7 +113,9 @@ function showToast(message) {
 }
 
 const GUIDE_KEY = "class-record-guide-hidden";
+const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
+  ["Welcome to Gather", GUIDE_WELCOME],
   ["Add a class", "Open Class Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first."],
   ["Add the class list", "In Class Setup, open Student List. Type one student on each line, then press Save Student List."],
   ["Connect the curriculum", "In Class Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too."],
@@ -136,15 +138,15 @@ function showGuide(step = 0) {
   const last = index === GUIDE_STEPS.length - 1;
   modalEl.classList.add("guide-dialog");
   modalEl.innerHTML = `<div class="guide">
-    <h2>${esc(title)}</h2>
     <p class="guide-step">Step ${index + 1} of ${GUIDE_STEPS.length}</p>
-    <p>${esc(body)}</p>
-    <label class="check"><input id="guide-hide" type="checkbox" ${guideHidden() ? "checked" : ""} /> Don't Show This Again</label>
+    <h2>${esc(title)}</h2>
+    <p class="guide-body">${esc(body)}</p>
     <menu class="guide-actions">
       <button type="button" class="ghost" data-action="guide-close">Close</button>
       <button type="button" class="ghost" data-action="guide-prev" ${index === 0 ? "disabled" : ""}>Previous</button>
       <button type="button" class="primary" data-action="guide-next">${last ? "Done" : "Next"}</button>
     </menu>
+    <label class="check guide-hide"><input id="guide-hide" type="checkbox" ${guideHidden() ? "checked" : ""} /> Don't Show This Again</label>
   </div>`;
   modalEl.dataset.guideStep = String(index);
   if (!modalEl.open) modalEl.showModal();
