@@ -1553,19 +1553,20 @@ function fitSeatTiles() {
     if (!link || !initials) return;
     const width = tile.clientWidth;
     if (!width) return;
-    let low = 12;
-    let high = width * 0.46;
+    const max = 16;
+    let low = 6;
+    let high = max;
     let best = low;
     for (let step = 0; step < 12; step += 1) {
       const size = (low + high) / 2;
-      initials.style.fontSize = size + "px";
+      initials.style.fontSize = size + "pt";
       const fits = link.scrollHeight <= link.clientHeight + 1 && link.scrollWidth <= link.clientWidth + 1;
       if (fits) {
         best = size;
         low = size;
       } else high = size;
     }
-    initials.style.fontSize = best + "px";
+    initials.style.fontSize = Math.min(best, max) + "pt";
   });
 }
 
