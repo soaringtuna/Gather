@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the class record and read Ontario curriculum pages on demand.
+"""Serve Gather and read Ontario curriculum pages on demand.
 
 The ministry curriculum site does not allow a browser on this origin to read
 its catalogue directly, so Load Expectations calls /api/curriculum here.
@@ -612,7 +612,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"Class record at http://127.0.0.1:{PORT}/", flush=True)
+    print(f"Gather at http://127.0.0.1:{PORT}/", flush=True)
     server.serve_forever()
 
 

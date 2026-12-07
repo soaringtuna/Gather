@@ -68,6 +68,8 @@ const tools = {
 };
 let toastTimer = 0;
 let drag = null;
+let nameHold = null;
+let suppressTileClick = false;
 let ignoreClick = false;
 let loadCourseCode = "";
 let loadingExpectations = false;
@@ -115,26 +117,68 @@ function showToast(message) {
 const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
-  ["Welcome to Gather", GUIDE_WELCOME],
-  ["Add a class", "Open Class Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first."],
-  ["Add the class list", "In Class Setup, open Student List. Type one student on each line, then press Save Student List."],
-  ["Connect the curriculum", "In Class Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too."],
-  ["Add expectations", "In that same list, type any extra expectation on its own line, or press Load Learning Skills. Then press Save Expectation List."],
-  ["Connect a Google account", "In Class Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files."],
-  ["Choose a Drive folder", "After signing in, press Select Drive Folder. Pick the folder for this class, or make a new one, then press Use This Folder."],
-  ["Make the first entry", "Open Data Entry. Choose an expectation, tap a student tile, choose a level, and press Save Entry."],
-  ["Set a collection goal", "On the Data Entry page, use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date."],
-  ["Sync the class", "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own."],
-  ["Back up the CSV files", "In Class Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back."],
+  { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
+  { title: "Add a class", body: "Open Class Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
+  { title: "Add the class list", body: "In Class Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
+  { title: "Connect the curriculum", body: "In Class Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
+  { title: "Add expectations", body: "In that same list, type any extra expectation on its own line, or press Load Learning Skills. Then press Save Expectation List.", page: "setup", fold: "expectations", target: "#expectation-list" },
+  { title: "Connect a Google account", body: "In Class Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Choose a Drive folder", body: "After signing in, press Select Drive Folder. Pick the folder for this class, or make a new one, then press Use This Folder.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
+  { title: "Make the first entry", body: "Open Data Entry. Choose an expectation, tap a student tile, choose a level, and press Save Entry.", page: "class", target: ".floor" },
+  { title: "Set a collection goal", body: "On the Data Entry page, use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
+  { title: "Back up the CSV files", body: "In Class Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
 ];
 
 function guideHidden() {
   return localStorage.getItem(GUIDE_KEY) === "1";
 }
 
+function revealGuideStep(step) {
+  const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
+  if (!course || !step) return;
+  if (step.page === "setup") ui.setupOpen = step.fold ? { [step.fold]: true } : {};
+  const hash = hrefFor(course.id, step.page || "class");
+  if (location.hash.split("?")[0] !== hash) place(hash);
+  render();
+  const target = step.target;
+  requestAnimationFrame(() => {
+    const el = target ? document.querySelector(target) : document.querySelector(".page-tabs");
+    const dialogHeight = modalEl.getBoundingClientRect().height || 280;
+    const rect = el?.getBoundingClientRect();
+    const below = rect ? window.innerHeight - rect.bottom : window.innerHeight;
+    const above = rect ? rect.top : 0;
+    const pinTop = Boolean(rect) && below < dialogHeight + 24 && above > below;
+    modalEl.classList.toggle("is-top", pinTop);
+    modalEl.classList.toggle("is-bottom", !pinTop);
+    requestAnimationFrame(() => {
+      const node = target ? document.querySelector(target) : document.querySelector(".page-tabs");
+      if (!node) {
+        window.scrollTo(0, 0);
+        return;
+      }
+      const bar = document.querySelector(".appbar");
+      const barBottom = (bar ? bar.getBoundingClientRect().bottom : 0) + 8;
+      let pin = pinTop;
+      let dialog = modalEl.getBoundingClientRect();
+      let now = node.getBoundingClientRect();
+      const overlaps = now.bottom > dialog.top + 8 && now.top < dialog.bottom - 8;
+      if (overlaps) {
+        pin = !pin;
+        modalEl.classList.toggle("is-top", pin);
+        modalEl.classList.toggle("is-bottom", !pin);
+        dialog = modalEl.getBoundingClientRect();
+      }
+      const visibleTop = pin ? dialog.bottom + 8 : barBottom;
+      now = node.getBoundingClientRect();
+      window.scrollTo(0, Math.max(0, window.scrollY + now.top - visibleTop));
+    });
+  });
+}
+
 function showGuide(step = 0) {
   const index = Math.min(GUIDE_STEPS.length - 1, Math.max(0, step));
-  const [title, body] = GUIDE_STEPS[index];
+  const { title, body } = GUIDE_STEPS[index];
   const last = index === GUIDE_STEPS.length - 1;
   modalEl.classList.add("guide-dialog");
   modalEl.innerHTML = `<div class="guide">
@@ -150,6 +194,7 @@ function showGuide(step = 0) {
   </div>`;
   modalEl.dataset.guideStep = String(index);
   if (!modalEl.open) modalEl.showModal();
+  revealGuideStep(GUIDE_STEPS[index]);
 }
 
 function onGuideClick(event) {
@@ -1205,6 +1250,33 @@ function hrefFor(courseId, page = "class") {
   return `#/c/${encodeURIComponent(courseId)}/${page}`;
 }
 
+function place(hash) {
+  const nextHash = hash.startsWith("#") ? hash : `#${hash}`;
+  if (location.hash === nextHash) return;
+  history.replaceState(null, "", `${location.pathname}${location.search}${nextHash}`);
+}
+
+let openOnSetup = false;
+
+function settleRoute() {
+  let route = parseRoute();
+  const hash = location.hash || "";
+  const bare = !hash || hash === "#" || hash === "#/";
+  if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) ensureStarterCourse();
+  const course = courseById(db.lastCourseId) || db.courses[0];
+  if (course && (bare || route.name === "home" || (openOnSetup && (hash === "#/new" || hash === "#/new/")))) {
+    place(hrefFor(course.id, openOnSetup ? "setup" : (keptTab || "class")));
+    openOnSetup = false;
+    route = parseRoute();
+  }
+  if (course && route.courseId && !courseById(route.courseId)) {
+    place(hrefFor(course.id, tabName(route) || keptTab || "class"));
+    route = parseRoute();
+  }
+  if (!db.courses.length && route.courseId) place(`#/${tabName(route) || "setup"}`);
+  else if (!db.courses.length && route.name === "home") place("#/setup");
+}
+
 let keptTab = "class";
 
 function tabName(route = parseRoute()) {
@@ -1306,6 +1378,7 @@ function isNewEntryHash(hash) {
 }
 
 function render() {
+  settleRoute();
   const route = parseRoute();
   const hash = location.hash;
   const previousHash = paintedHash;
@@ -1313,18 +1386,6 @@ function render() {
   if (hash !== previousHash && route.name === "class" && isNewEntryHash(previousHash)) scrollTilesToTop = true;
   paintedHash = hash;
   if (route.name !== "capture") discardVoiceNote();
-  if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) {
-    location.hash = hrefFor(ensureStarterCourse().id, "setup");
-    return;
-  }
-  if (!db.courses.length && route.courseId) {
-    location.hash = `#/${tabName(route) || "setup"}`;
-    return;
-  }
-  if (!db.courses.length && route.name === "home") {
-    location.hash = "#/setup";
-    return;
-  }
   const tab = tabName(route);
   if (tab) keptTab = tab;
   if (route.courseId && db.lastCourseId !== route.courseId) {
@@ -1359,7 +1420,7 @@ function render() {
       }
     }
   }
-  document.title = course ? `${course.code || course.name} · Class Record` : "Class Record";
+  document.title = course ? `${course.code || course.name} · Gather` : "Gather";
 }
 
 function paint(route, course) {
@@ -1565,7 +1626,8 @@ function classSwitcher(course) {
 
 function shell(route, course, body) {
   const capturing = route.name === "capture";
-  const tabs = !capturing && (course || (!db.courses.length && ["class", "roster", "setup", "tools"].includes(route.name))) ? pageSwitch(course, route) : "";
+  const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
+  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
   const heading = course ? "" : route.name === "new" ? "New Class" : route.name === "home" ? "Classes" : "";
   const courseLede = course
     ? `${esc(course.semesterLabel || "Semester Not Set")}${course.period ? ` · P${esc(course.period)}` : ""}`
@@ -1608,21 +1670,23 @@ function pageSwitch(course, route) {
   const current = route.name === "student" ? "roster" : route.name;
   const pages = [
     ["class", "DATA ENTRY", "page-entry"],
-    ["roster", "GATHERED EVIDENCE", "page-evidence"],
+    ["roster", "EVIDENCE", "page-evidence"],
     ["setup", "CLASS SETUP", "page-setup"],
     ["tools", "TOOLS", "page-tools"],
   ];
   const active = pages.find(([page]) => page === current) || pages[0];
   const items = pages
-    .filter(([page]) => page !== current)
-    .map(([page, label, tone]) => `<a class="${tone}" href="${course ? hrefFor(course.id, page) : `#/${page}`}">${label}</a>`)
+    .map(([page, label, tone]) => {
+      const on = page === active[0];
+      return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}>${label}</a>`;
+    })
     .join("");
   const hint = active[0] === "class" && course ? `<p class="page-hint">Choose an expectation, tap a student tile.</p>` : "";
-  return `<nav class="tabs" aria-label="Course"><details class="page-drop"><summary class="${active[2]}">${active[1]}</summary>${items}</details>${hint}</nav>`;
+  return `<nav class="tabs" aria-label="Course"><div class="page-tabs" role="tablist">${items}</div>${hint}</nav>`;
 }
 
 function renderNoClass(page) {
-  const title = page === "roster" ? "Gathered Evidence" : "Data Entry";
+  const title = page === "roster" ? "Evidence" : "Data Entry";
   return `<section class="card stack"><h1>${title}</h1><p>Go to Class Setup and create a class.</p><a class="primary setup-add" href="#/setup">Class Setup</a></section>`;
 }
 
@@ -2124,7 +2188,7 @@ function renderClass(course) {
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
       const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
       const progress = target ? `, ${weekly} of ${target} observations toward the weekly goal` : "";
-      return `<div class="tile ${tone}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span><a href="${captureHref(course.id, student.id)}" aria-label="${esc(studentName(student))}, ${weekly} this week, ${total} total${esc(progress)}"><strong>${esc(initials(student))}</strong></a><span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
+      return `<div class="tile ${tone}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span><a href="${captureHref(course.id, student.id)}" aria-label="${esc(studentName(student))}, ${weekly} this week, ${total} total${esc(progress)}"><strong>${esc(studentFirstName(student))}</strong></a><span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
   const expectationOptions = expectationMenu(course, focusId);
@@ -3317,7 +3381,7 @@ async function emailBackup() {
   }
   if (navigator.canShare?.({ files: files.map((item) => item.file) })) {
     try {
-      await navigator.share({ files: files.map((item) => item.file), title: "Class Record backup", text: `Class Record backup for ${email}` });
+      await navigator.share({ files: files.map((item) => item.file), title: "Gather backup", text: `Gather backup for ${email}` });
       showToast(`Shared. Send the CSV files to ${email}.`);
       return;
     } catch (error) {
@@ -3325,7 +3389,7 @@ async function emailBackup() {
     }
   }
   const names = downloadClassFiles();
-  window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Class Record backup")}&body=${encodeURIComponent(`Attach ${names.join(", ")}. Import a file to update that class. Other classes stay.`)}`;
+  window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Gather backup")}&body=${encodeURIComponent(`Attach ${names.join(", ")}. Import a file to update that class. Other classes stay.`)}`;
   showToast("CSV files downloaded. Attach them to the email.");
 }
 
@@ -4683,7 +4747,7 @@ async function onImport(event) {
     showToast("Backup imported.");
     render();
   } catch {
-    showToast("That file is not a Class Record CSV.");
+    showToast("That file is not a Gather CSV.");
   }
 }
 
@@ -4695,6 +4759,48 @@ function onClassSwitchKey(event) {
     return;
   }
   if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") showClassMenu(target);
+}
+
+function clearNameHold() {
+  if (nameHold?.timer) clearTimeout(nameHold.timer);
+  nameHold = null;
+}
+
+function hideTileName() {
+  document.querySelector(".tile-name-pop")?.remove();
+  document.querySelectorAll(".tile.is-named").forEach((node) => node.classList.remove("is-named"));
+}
+
+function showTileName(tile) {
+  hideTileName();
+  const name = tile.querySelector(".tile-tip")?.textContent || "";
+  const pop = document.createElement("div");
+  pop.className = "tile-name-pop";
+  pop.textContent = name;
+  document.body.appendChild(pop);
+  const rect = tile.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const left = Math.max(8, Math.min(rect.left + rect.width / 2 - popRect.width / 2, window.innerWidth - popRect.width - 8));
+  let top = rect.top - popRect.height - 8;
+  const bar = document.querySelector(".appbar");
+  const minTop = (bar ? bar.getBoundingClientRect().bottom : 0) + 8;
+  if (top < minTop) top = Math.min(rect.bottom + 8, window.innerHeight - popRect.height - 8);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  tile.classList.add("is-named");
+}
+
+function startNameHold(tile, event) {
+  clearNameHold();
+  hideTileName();
+  const pointerId = event.pointerId;
+  const timer = setTimeout(() => {
+    if (!nameHold || nameHold.pointerId !== pointerId || drag?.moved) return;
+    drag = null;
+    nameHold.shown = true;
+    showTileName(tile);
+  }, 500);
+  nameHold = { id: tile.dataset.student, pointerId, x: event.clientX, y: event.clientY, timer, shown: false };
 }
 
 function onPointerDown(event) {
@@ -4709,6 +4815,7 @@ function onPointerDown(event) {
   loadingExpectations = false;
   const tile = event.target.closest(".floor .tile[data-student]");
   if (!tile) return;
+  startNameHold(tile, event);
   const course = courseById(parseRoute().courseId);
   if (course?.seatLocked) return;
   drag = { id: tile.dataset.student, pointerId: event.pointerId, moved: false, x: event.clientX, y: event.clientY };
@@ -4805,6 +4912,9 @@ function finishDrag() {
 }
 
 function onPointerMove(event) {
+  if (nameHold && event.pointerId === nameHold.pointerId && !nameHold.shown) {
+    if (Math.hypot(event.clientX - nameHold.x, event.clientY - nameHold.y) > 8) clearNameHold();
+  }
   if (!drag || event.pointerId !== drag.pointerId) return;
   if (!drag.moved) {
     if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
@@ -4820,6 +4930,16 @@ function onPointerMove(event) {
 }
 
 function onPointerUp(event) {
+  if (nameHold && event.pointerId === nameHold.pointerId) {
+    const shown = nameHold.shown;
+    const id = nameHold.id;
+    clearNameHold();
+    if (shown) {
+      suppressTileClick = true;
+      setTimeout(() => { suppressTileClick = false; }, 700);
+      setTimeout(hideTileName, 1400);
+    }
+  }
   if (!drag || event.pointerId !== drag.pointerId) return;
   const moved = drag.moved;
   if (moved) finishDrag();
@@ -4895,9 +5015,22 @@ function start() {
   const saved = loadState();
   db = saved || emptyState();
   const firstLaunch = !db.courses.length && !db.ready;
-  if (firstLaunch) ensureStarterCourse();
-  else if (!saved) persist();
+  if (firstLaunch) {
+    openOnSetup = true;
+    ensureStarterCourse();
+  } else if (!saved) persist();
   holdViewport();
+  appEl.addEventListener("click", (event) => {
+    if (!suppressTileClick) return;
+    suppressTileClick = false;
+    if (event.target.closest(".floor .tile")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  appEl.addEventListener("contextmenu", (event) => {
+    if (event.target.closest(".floor .tile")) event.preventDefault();
+  });
   modalEl.addEventListener("click", onGuideClick);
   modalEl.addEventListener("change", onGuideChange);
   appEl.addEventListener("click", onClick);
@@ -4922,15 +5055,6 @@ function start() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && syncStatus === "pending") scheduleDriveSync();
   });
-  const hash = location.hash || "";
-  const bare = !hash || hash === "#" || hash === "#/";
-  const course = courseById(db.lastCourseId) || db.courses[0];
-  if (!course) {
-    const path = (location.hash || "#/").replace(/\?.*$/, "");
-    if (!["#/setup", "#/class", "#/roster", "#/tools", "#/new", "#/new/"].includes(path)) location.hash = "#/setup";
-  } else if (bare || (firstLaunch && (hash === "#/new" || hash === "#/new/"))) {
-    location.hash = hrefFor(course.id, firstLaunch ? "setup" : "class");
-  }
   render();
   if (!guideHidden()) requestAnimationFrame(() => showGuide(0));
   resumeGoogle();
