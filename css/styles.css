@@ -275,7 +275,7 @@ h2 { font-size: 1.05rem; }
   box-sizing: border-box;
   padding: 8px 8px 10px;
   border-radius: 12px 12px 0 0;
-  font-size: 0.95rem;
+  font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.1;
   text-align: center;
@@ -295,6 +295,10 @@ h2 { font-size: 1.05rem; }
 }
 .page-tabs a.is-active:first-child { margin-left: 0; }
 .page-tabs a.is-active:last-child { margin-right: 0; }
+@media (max-width: 480px) {
+  .page-tabs a,
+  .page-tabs a.is-active { font-size: 1.1rem; margin: 0; }
+}
 .page-hint { margin: 18px 0 0; text-align: center; color: var(--ink); font-weight: 700; }
 .page-entry { background: #213faf; color: white; }
 .page-entry:hover { background: #1a3494; color: white; }
