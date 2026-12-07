@@ -118,16 +118,16 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Add a class", body: "Open Class Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
-  { title: "Add the class list", body: "In Class Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
-  { title: "Connect the curriculum", body: "In Class Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
+  { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
+  { title: "Add the class list", body: "In Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
+  { title: "Connect the curriculum", body: "In Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In that same list, type any extra expectation on its own line, or press Load Learning Skills. Then press Save Expectation List.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "In Class Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Choose a Drive folder", body: "After signing in, press Select Drive Folder. Pick the folder for this class, or make a new one, then press Use This Folder.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
   { title: "Make the first entry", body: "Open Data Entry. Choose an expectation, tap a student tile, choose a level, and press Save Entry.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Data Entry page, use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the CSV files", body: "In Class Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
+  { title: "Back up the CSV files", body: "In Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
 ];
 
 function guideHidden() {
@@ -751,14 +751,14 @@ function canSyncDriveNow() {
 
 function remindToSyncNewClass() {
   if (!googleAccountReady()) {
-    alertAction("This class is only on this device. Sign in on Class Setup, choose a Google folder, and press Sync Classes with Google Drive.");
+    alertAction("This class is only on this device. Sign in on Setup, choose a Google folder, and press Sync Classes with Google Drive.");
     return;
   }
   if (!storedFolder()) {
-    alertAction("This class is only on this device. Choose a Google folder on Class Setup, then press Sync Classes with Google Drive.");
+    alertAction("This class is only on this device. Choose a Google folder on Setup, then press Sync Classes with Google Drive.");
     return;
   }
-  alertAction("This class is only on this device. Press Sync Classes with Google Drive on Class Setup so a file is saved in your Google folder.");
+  alertAction("This class is only on this device. Press Sync Classes with Google Drive on Setup so a file is saved in your Google folder.");
 }
 
 function scrollToGoogleSetup() {
@@ -1672,7 +1672,7 @@ function pageSwitch(course, route) {
   const pages = [
     ["class", "DATA ENTRY", "page-entry"],
     ["roster", "EVIDENCE", "page-evidence"],
-    ["setup", "CLASS SETUP", "page-setup"],
+    ["setup", "SETUP", "page-setup"],
     ["tools", "TOOLS", "page-tools"],
   ];
   const active = pages.find(([page]) => page === current) || pages[0];
@@ -1688,7 +1688,7 @@ function pageSwitch(course, route) {
 
 function renderNoClass(page) {
   const title = page === "roster" ? "Evidence" : "Data Entry";
-  return `<section class="card stack"><h1>${title}</h1><p>Go to Class Setup and create a class.</p><a class="primary setup-add" href="#/setup">Class Setup</a></section>`;
+  return `<section class="card stack"><h1>${title}</h1><p>Go to Setup and create a class.</p><a class="primary setup-add" href="#/setup">Setup</a></section>`;
 }
 
 function renderEmptySetup() {
@@ -1696,6 +1696,7 @@ function renderEmptySetup() {
     <section class="card stack"><p>Create a class to get started.</p><a class="primary setup-add" href="#/new">Create a New Class</a></section>
     ${googlePanel()}
     ${backupPanel()}
+    ${legalLinks()}
   </div>`;
 }
 
@@ -1823,11 +1824,11 @@ function toolFold(id, title, body) {
 
 function renderTools(course) {
   const students = course ? sortedStudents(course) : [];
-  const needClass = `<p>Go to Class Setup and create a class.</p><a class="primary setup-add" href="${course ? hrefFor(course.id, "setup") : "#/setup"}">Class Setup</a>`;
+  const needClass = `<p>Go to Setup and create a class.</p><a class="primary setup-add" href="${course ? hrefFor(course.id, "setup") : "#/setup"}">Setup</a>`;
   const pickerBody = !course
     ? needClass
     : !students.length
-      ? `<p>Add students in Class Setup, then pick from the list.</p>`
+      ? `<p>Add students in Setup, then pick from the list.</p>`
       : `<button type="button" class="tool-stage${tools.lastStudent ? " is-landed" : ""}" data-action="pick-student" aria-live="polite"><p class="tool-kicker">Student</p><p class="tool-name" id="student-spin">${esc(tools.lastStudent || "Select Student")}</p></button>
         <div class="picker-names">${students.map((student) => `<span class="${tools.pickedIds.includes(student.id) ? "is-picked" : ""}">${esc(studentName(student))}</span>`).join("")}</div>
         <button type="button" class="ghost full-button" data-action="reset-student-picks">Start Over</button>
@@ -1838,7 +1839,7 @@ function renderTools(course) {
   const groupBody = !course
     ? needClass
     : !students.length
-      ? `<p>Add students in Class Setup, then make groups.</p>`
+      ? `<p>Add students in Setup, then make groups.</p>`
       : `<div class="group-choice">
           <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> Number of Groups</label>
           <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> Students in a Group</label>
@@ -2202,7 +2203,7 @@ function renderClass(course) {
     .join("");
   const tileBlock = course.students.length
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them."}</p>`
-    : `<p>Add your student to the list in Class Setup.</p>`;
+    : `<p>Add your student to the list in Setup.</p>`;
   const seatControls = `<p class="tap-note">Tap a tile to add entry.</p>
       <div class="row seats-row">
         <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
@@ -2221,7 +2222,7 @@ function renderClass(course) {
       ${listView
         ? (course.students.length
           ? `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`
-          : `<p>Add your student to the list in Class Setup.</p>`)
+          : `<p>Add your student to the list in Setup.</p>`)
         : `${tileBlock}${seatControls}`}
     </section>
     <section class="panel entry-panel">
@@ -2273,7 +2274,7 @@ function multiEntryPanel(course) {
     : 0;
   const rows = students.length
     ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}" aria-label="${esc(studentName(student))}">${esc(studentFirstName(student))}</button>`).join("")
-    : `<p class="sub">Add students in Class Setup first.</p>`;
+    : `<p class="sub">Add students in Setup first.</p>`;
   return `<div class="multi-box">
     <p class="sub">${picked.size} ${picked.size === 1 ? "student" : "students"} selected.</p>
     <div class="kind-row">
@@ -3024,6 +3025,13 @@ function backupPanel() {
     </section>`;
 }
 
+function legalLinks() {
+  return `<nav class="legal-links noprint" aria-label="Legal documents">
+      <a href="Gather_EULA.pdf" target="_blank" rel="noopener">End User License Agreement</a>
+      <a href="GATHER_Privacy.pdf" target="_blank" rel="noopener">Privacy Policy</a>
+    </nav>`;
+}
+
 function renderSetup(course) {
   const listedStudents = sortedStudents(course);
   const draft = ui.studentDraft[course.id];
@@ -3064,6 +3072,7 @@ function renderSetup(course) {
     </section>
     ${googlePanel()}
     ${backupPanel()}
+    ${legalLinks()}
   </div>`;
 }
 
@@ -3566,13 +3575,13 @@ async function selectDriveFolder(button) {
 async function drivePull({ stay = false } = {}) {
   if (driveBusy) return;
   if (!googleAccountReady()) {
-    if (stay) showToast("Sign in on Class Setup to sync with Google Drive.");
+    if (stay) showToast("Sign in on Setup to sync with Google Drive.");
     else scrollToGoogleSetup();
     return;
   }
   const folder = storedFolder();
   if (!folder) {
-    showToast(stay ? "Choose a Google Drive folder on Class Setup." : "Choose a Google Drive folder below.");
+    showToast(stay ? "Choose a Google Drive folder on Setup." : "Choose a Google Drive folder below.");
     if (!stay) scrollToGoogleSetup();
     return;
   }
