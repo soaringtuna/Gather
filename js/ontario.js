@@ -2452,10 +2452,13 @@ export function findOntarioCourse(code) {
 
 export function searchOntarioCourses(query, limit = 40) {
   const needle = String(query || "").trim().toLowerCase();
+  const compact = needle.replace(/\s+/g, "");
   if (!needle) return [];
   const hits = [];
   for (const row of ONTARIO_COURSES) {
-    if (row[0].toLowerCase().includes(needle) || row[1].toLowerCase().includes(needle)) {
+    const code = row[0].toLowerCase();
+    const title = row[1].toLowerCase();
+    if (code.includes(needle) || title.includes(needle) || (compact && code.includes(compact))) {
       hits.push({ code: row[0], title: row[1], gradeLabel: row[2], grade: gradeNumber(row[2], row[0]) });
       if (hits.length >= limit) break;
     }

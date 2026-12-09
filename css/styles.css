@@ -515,6 +515,39 @@ button.tool-stage { width: 100%; border: 0; }
 #modal h2 { margin: 0; font-size: 1.05rem; }
 .split { justify-content: space-between; align-items: flex-end; }
 label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 650; }
+.course-search { position: relative; }
+.course-results {
+  position: absolute;
+  z-index: 8;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(18, 20, 23, 0.18);
+}
+.course-results button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.course-results button.is-active,
+.course-results button:hover { background: #e8eefc; }
 input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
   width: 100%;
   border: 1px solid var(--line);

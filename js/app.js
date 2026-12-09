@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=18";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
-import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=18";
+import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=15";
 import {
   KINDS,
@@ -21,6 +21,21 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=5";
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -93,16 +108,17 @@ function esc(value) {
 function catalogueCode(value) {
   const text = String(value || "").trim().toUpperCase();
   if (!text || text === "CHOOSE A COURSE") return "";
+  const compact = text.replace(/\s+/g, "");
+  if (findOntarioCourse(compact)) return compact;
   if (findOntarioCourse(text)) return text;
   const lead = text.split(/\s|—|–|-/)[0];
   return lead && findOntarioCourse(lead) ? lead : "";
 }
 
 function codeFromCourseSelect() {
-  const select = document.getElementById("course-code");
-  if (!select) return "";
-  const option = select.selectedOptions?.[0];
-  return catalogueCode(select.value) || catalogueCode(option?.value) || catalogueCode(option?.textContent);
+  const field = document.getElementById("course-code");
+  if (!field) return "";
+  return catalogueCode(field.value) || catalogueCode(document.getElementById("code-search")?.value);
 }
 
 function showToast(message) {
@@ -2056,19 +2072,109 @@ function renderHome() {
   return `<section class="card"><h2>Choose A Class</h2><p>Use the active class list at the top. Each class keeps its own students, seating plan, and entries.</p></section>`;
 }
 
+function courseChoiceLabel(code) {
+  const course = findOntarioCourse(code);
+  return course ? `${course.code} — ${course.title}` : "";
+}
+
 function courseCodeFields(selected) {
-  const current = findOntarioCourse(selected);
-  const matches = searchOntarioCourses(ui.codeQuery);
-  const options = [];
-  if (selected && !matches.some((item) => item.code === selected)) {
-    options.push(current || { code: selected, title: "Saved code", gradeLabel: "" });
+  const shown = ui.codeQuery || courseChoiceLabel(selected) || selected || "";
+  return `<label class="field span-2 course-search">Search For Courses
+      <input id="code-search" type="search" value="${esc(shown)}" placeholder="Enter course code, or single keyword." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="course-results" />
+      <input id="course-code" name="code" type="hidden" value="${esc(selected || "")}" />
+      <ul id="course-results" class="course-results" role="listbox" hidden></ul>
+    </label>`;
+}
+
+function closeCourseResults() {
+  const list = document.getElementById("course-results");
+  const input = document.getElementById("code-search");
+  if (list) {
+    list.hidden = true;
+    list.innerHTML = "";
   }
-  options.push(...matches);
-  const list = options
-    .map((item) => `<option value="${esc(item.code)}" ${item.code === selected ? "selected" : ""}>${esc(item.code)} — ${esc(item.title)}</option>`)
-    .join("");
-  return `<label class="field span-2">Search For Courses<input id="code-search" type="search" value="${esc(ui.codeQuery)}" placeholder="Enter course code, or single keyword." autocomplete="off" /></label>
-    <label class="field span-2">Select A Course Curriculum<select id="course-code" name="code"><option value="">Choose A Course</option>${list}</select></label>`;
+  input?.setAttribute("aria-expanded", "false");
+  input?.removeAttribute("aria-activedescendant");
+}
+
+function showCourseResults(query) {
+  const list = document.getElementById("course-results");
+  const input = document.getElementById("code-search");
+  if (!list || !input) return;
+  const matches = searchOntarioCourses(query);
+  if (!String(query || "").trim() || !matches.length) {
+    closeCourseResults();
+    return;
+  }
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  list.innerHTML = matches.map((item, index) => `<li role="presentation"><button type="button" role="option" id="course-option-${index}" data-action="pick-course" data-code="${esc(item.code)}" ${index === 0 ? `class="is-active" aria-selected="true"` : `aria-selected="false"`}>${esc(item.code)} — ${esc(item.title)}</button></li>`).join("");
+  input.setAttribute("aria-activedescendant", "course-option-0");
+}
+
+function moveCourseResult(delta) {
+  const buttons = [...document.querySelectorAll("#course-results [data-action='pick-course']")];
+  if (!buttons.length) return;
+  const current = buttons.findIndex((button) => button.classList.contains("is-active"));
+  const next = (current + delta + buttons.length) % buttons.length;
+  buttons.forEach((button, index) => {
+    const on = index === next;
+    button.classList.toggle("is-active", on);
+    button.setAttribute("aria-selected", on ? "true" : "false");
+    if (on) {
+      button.scrollIntoView({ block: "nearest" });
+      document.getElementById("code-search")?.setAttribute("aria-activedescendant", button.id);
+    }
+  });
+}
+
+function applyCoursePick(code) {
+  const catalogue = findOntarioCourse(code);
+  if (!catalogue) return;
+  ui.draftCode = catalogue.code;
+  ui.codeQuery = courseChoiceLabel(catalogue.code);
+  const hidden = document.getElementById("course-code");
+  const input = document.getElementById("code-search");
+  if (hidden) hidden.value = catalogue.code;
+  if (input) input.value = ui.codeQuery;
+  closeCourseResults();
+  const form = input?.closest("form");
+  if (!form) return;
+  const grade = form.querySelector("[name=grade]");
+  if (grade) grade.value = String(catalogue.grade);
+  if (form.dataset.action === "create-course") {
+    const name = form.querySelector("[name=name]");
+    if (name) name.value = catalogue.title;
+  }
+}
+
+function onCourseSearchKey(event) {
+  if (event.target?.id !== "code-search") return false;
+  const list = document.getElementById("course-results");
+  const open = Boolean(list && !list.hidden);
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    if (!open) showCourseResults(event.target.value);
+    else moveCourseResult(1);
+    return true;
+  }
+  if (event.key === "ArrowUp" && open) {
+    event.preventDefault();
+    moveCourseResult(-1);
+    return true;
+  }
+  if (event.key === "Escape" && open) {
+    closeCourseResults();
+    return true;
+  }
+  if (event.key === "Enter" && open) {
+    event.preventDefault();
+    const choice = document.querySelector("#course-results [data-action='pick-course'].is-active")
+      || document.querySelector("#course-results [data-action='pick-course']");
+    if (choice) applyCoursePick(choice.dataset.code);
+    return true;
+  }
+  return false;
 }
 
 function periodValue(value) {
@@ -3664,12 +3770,16 @@ async function onClick(event) {
     event.preventDefault();
     return;
   }
+  if (!event.target.closest(".course-search")) closeCourseResults();
   const target = event.target.closest("[data-action]");
   if (!target || !appEl.contains(target)) return;
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
-
+  if (action === "pick-course") {
+    applyCoursePick(target.dataset.code);
+    return;
+  }
   if (action === "email-backup") return backupClassFiles();
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
   if (action === "google-sign-in") {
@@ -4167,7 +4277,7 @@ function onSubmit(event) {
     return;
   }
   if (action === "create-course") {
-    const code = String(data.get("code") || "").trim().toUpperCase();
+    const code = catalogueCode(data.get("code")) || catalogueCode(document.getElementById("code-search")?.value);
     const catalogue = findOntarioCourse(code);
     const created = normalizeCourse({
       id: uid("course"),
@@ -4198,7 +4308,7 @@ function onSubmit(event) {
   }
   if (!course) return;
   if (action === "save-course") {
-    const nextCode = String(data.get("code") || "").trim().toUpperCase();
+    const nextCode = catalogueCode(data.get("code")) || catalogueCode(document.getElementById("code-search")?.value);
     const catalogue = findOntarioCourse(nextCode);
     course.name = String(data.get("name") || "").trim() || catalogue?.title || "Untitled course";
     course.code = nextCode;
@@ -4506,20 +4616,6 @@ function onChange(event) {
     }
     return;
   }
-  if (target.id === "course-code") {
-    ui.draftCode = target.value;
-    const catalogue = findOntarioCourse(target.value);
-    const form = target.closest("form");
-    if (catalogue && form) {
-      const grade = form.querySelector("[name=grade]");
-      if (grade) grade.value = String(catalogue.grade);
-      if (form.dataset.action === "create-course") {
-        const name = form.querySelector("[name=name]");
-        if (name) name.value = catalogue.title;
-      }
-    }
-    return;
-  }
   if (target.id === "class-date") {
     ui.date = target.value || todayISO();
     render();
@@ -4663,30 +4759,14 @@ function onInput(event) {
     return;
   }
   if (target.id === "code-search") {
-    const raw = target.value;
-    const cleaned = raw.replace(/\s+/g, "");
-    if (cleaned !== raw) {
-      const at = target.selectionStart ?? cleaned.length;
-      const removedBefore = raw.slice(0, at).length - raw.slice(0, at).replace(/\s+/g, "").length;
-      target.value = cleaned;
-      const next = Math.max(0, at - removedBefore);
-      target.setSelectionRange(next, next);
+    ui.codeQuery = target.value;
+    const hidden = document.getElementById("course-code");
+    const picked = courseChoiceLabel(hidden?.value);
+    if (hidden && target.value.trim() !== picked) {
+      hidden.value = "";
+      ui.draftCode = "";
     }
-    ui.codeQuery = cleaned;
-    const select = document.getElementById("course-code");
-    if (!select) return;
-    const selected = select.value;
-    const matches = searchOntarioCourses(ui.codeQuery);
-    const options = [];
-    if (selected && !matches.some((item) => item.code === selected)) {
-      const current = findOntarioCourse(selected);
-      options.push(current || { code: selected, title: "Saved code" });
-    }
-    options.push(...matches);
-    select.innerHTML = `<option value="">Choose A Course</option>${options
-      .map((item) => `<option value="${esc(item.code)}">${esc(item.code)} — ${esc(item.title)}</option>`)
-      .join("")}`;
-    select.value = [...select.options].some((option) => option.value === selected) ? selected : "";
+    showCourseResults(target.value);
     return;
   }
   if (target.id === "student-list") {
@@ -4762,6 +4842,7 @@ async function onImport(event) {
 }
 
 function onClassSwitchKey(event) {
+  if (onCourseSearchKey(event)) return;
   const target = event.target;
   if (target?.id !== "class-switch") return;
   if (event.key === "Escape") {
