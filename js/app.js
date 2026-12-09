@@ -1,5 +1,5 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, downloadDriveFile, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=18";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
 import {
@@ -129,7 +129,7 @@ const GUIDE_STEPS = [
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After signing in, press Select Folder. Press a folder and it is used right away. Press a folder inside it if you want one further down.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
+  { title: "Choose a Drive folder", body: "After Sign In, Google opens a window of your folders. Select the folder Gather should use. Press the signed-in account button later to pick a different one.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
@@ -3297,15 +3297,21 @@ function setupFold(id, title, body, extra = "stack") {
   return `<details class="card ${extra} setup-fold" data-fold="${esc(id)}"${open}><summary>${title}</summary>${body}</details>`;
 }
 
+function googleSignedIn() {
+  return Boolean(googleEmail(googleAccountEmail()) || storedGoogleToken()?.token);
+}
+
+function signInLabel() {
+  return googleSignedIn() ? "Signed In" : "Sign In";
+}
+
 function googlePanel() {
-  return setupFold("google", `<span class="google-setup-title">${driveIcon()} GOOGLE DRIVE SETUP</span>`, `<label class="field">Active Google Account<input id="google-account-email" type="text" readonly value="${esc(googleEmail(googleAccountEmail()))}" placeholder="Log in to Google Account Below" /></label>
-      <button type="button" class="primary drive-mark" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${googleAccountReady() ? "Connected" : "Sign In"}</span></button>
-      <div class="folder-row">
-        <button type="button" class="primary" data-action="select-drive-folder">Select Folder</button>
+  const signedIn = googleSignedIn();
+  return setupFold("google", `<span class="google-setup-title">${driveIcon()} GOOGLE DRIVE SETUP</span>`, `<div class="folder-row google-account-row">
+        <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <input id="google-folder-name" type="text" readonly value="${esc(storedFolder()?.name || "")}" placeholder="No Folder Chosen" aria-label="Google Folder" />
-        ${syncControl()}
       </div>
-      <div id="drive-browser"></div>`).replace("<details ", "<details id=\"google-panel\" ");
+      <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>Log Out</button>`).replace("<details ", "<details id=\"google-panel\" ");
 }
 
 function backupPanel() {
@@ -3774,133 +3780,45 @@ function rememberFolder(folder) {
 }
 
 function refreshGoogleFields() {
-  const email = document.getElementById("google-account-email");
   const folder = document.getElementById("google-folder-name");
   const signIn = document.getElementById("google-sign-in-label");
-  if (email) email.value = googleEmail(googleAccountEmail()) || "";
+  const signedIn = googleSignedIn();
   if (folder) folder.value = storedFolder()?.name || "";
-  if (signIn) signIn.textContent = googleAccountReady() ? "Connected" : "Sign In";
-}
-
-function openDriveBrowser() {
-  const saved = storedGoogleToken();
-  const browser = document.getElementById("drive-browser");
-  if (!browser) return;
-  if (!saved?.token || !canListDrive(saved.scope)) {
-    showToast("Sign in first.");
-    return;
+  if (signIn) {
+    signIn.textContent = signInLabel();
+    signIn.closest("button")?.classList.toggle("is-signed-in", signedIn);
   }
-  const trail = [{ id: "root", name: "My Drive" }];
-  let pages = [];
-  const draw = async ({ more = false } = {}) => {
-    const current = trail[trail.length - 1];
-    const pageToken = more ? pages.at(-1)?.nextPageToken || "" : "";
-    if (!more) pages = [];
-    browser.replaceChildren();
-    const path = document.createElement("p");
-    path.className = "drive-path";
-    trail.forEach((folder, index) => {
-      if (index) path.append(document.createTextNode(" / "));
-      if (index === trail.length - 1) {
-        const here = document.createElement("span");
-        here.textContent = folder.name;
-        path.append(here);
-      } else {
-        const crumb = document.createElement("button");
-        crumb.type = "button";
-        crumb.textContent = folder.name;
-        crumb.addEventListener("click", () => {
-          trail.splice(index + 1);
-          if (folder.id !== "root") {
-            rememberFolder(folder);
-            showToast(`Google folder set to ${folder.name}.`);
-          }
-          draw();
-        });
-        path.append(crumb);
-      }
-    });
-    const status = document.createElement("p");
-    status.className = "folder-status";
-    status.textContent = "Opening folders…";
-    browser.append(path, status);
-    try {
-      const page = await listFolders(saved.token, current.id, pageToken);
-      pages.push(page);
-      status.remove();
-      const list = document.createElement("div");
-      list.className = "folder-list";
-      const folders = pages.flatMap((item) => item.folders);
-      if (!folders.length) {
-        const empty = document.createElement("p");
-        empty.className = "folder-status";
-        empty.textContent = "No folders here.";
-        list.append(empty);
-      }
-      for (const folder of folders) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "ghost";
-        button.textContent = folder.name;
-        button.addEventListener("click", () => {
-          rememberFolder(folder);
-          showToast(`Google folder set to ${folder.name}.`);
-          trail.push(folder);
-          draw();
-        });
-        list.append(button);
-      }
-      if (page.nextPageToken) {
-        const moreButton = document.createElement("button");
-        moreButton.type = "button";
-        moreButton.className = "ghost";
-        moreButton.textContent = "More Folders";
-        moreButton.addEventListener("click", () => draw({ more: true }));
-        list.append(moreButton);
-      }
-      const createRow = document.createElement("div");
-      createRow.className = "drive-create";
-      const nameInput = document.createElement("input");
-      nameInput.type = "text";
-      nameInput.placeholder = "New Folder Name";
-      nameInput.setAttribute("aria-label", "New Folder Name");
-      const createButton = document.createElement("button");
-      createButton.type = "button";
-      createButton.className = "ghost";
-      createButton.textContent = "Create";
-      createButton.addEventListener("click", async () => {
-        createButton.disabled = true;
-        try {
-          const created = await createDriveFolder(saved.token, current.id, nameInput.value);
-          rememberFolder(created);
-          showToast(`Google folder set to ${created.name}.`);
-          trail.push(created);
-          draw();
-        } catch (error) {
-          showToast(error.message || "The folder could not be created.");
-          if (createButton.isConnected) createButton.disabled = false;
-        }
-      });
-      createRow.append(nameInput, createButton);
-      browser.append(list, createRow);
-    } catch (error) {
-      status.textContent = error.message || "The folders could not be opened.";
-    }
-  };
-  draw();
+  const signOut = document.getElementById("google-sign-out");
+  if (signOut) signOut.disabled = !signedIn;
 }
 
 async function selectDriveFolder(button) {
   if (button?.disabled) return;
   if (button) button.disabled = true;
   try {
-    if (await beginDriveFolder()) return;
-    openDriveBrowser();
+    if (await beginGoogleSignIn()) return;
+    const saved = storedGoogleToken();
+    if (!saved?.token) {
+      showToast("Sign in first.");
+      return;
+    }
+    const folder = await pickDriveFolder(saved.token);
+    if (!folder) return;
+    rememberFolder(folder);
+    showToast(`Google folder set to ${folder.name}.`);
   } catch (error) {
-    showToast(error.message || "The folders could not be opened.");
+    showToast(error.message || "The folder could not be opened.");
   } finally {
     if (button?.isConnected) button.disabled = false;
   }
+}
+
+function logOutGoogle() {
+  if (!googleAccountEmail() && !storedGoogleToken()?.token) return;
+  signOutGoogle();
+  localStorage.removeItem("class-record-google-folder");
+  refreshGoogleFields();
+  showToast("Signed out of Google.");
 }
 
 async function drivePull({ stay = false } = {}) {
@@ -4016,10 +3934,13 @@ async function onClick(event) {
     const signedInCourse = course || courseById(db.lastCourseId) || db.courses[0];
     place(signedInCourse ? hrefFor(signedInCourse.id, "setup") : "#/setup");
     ui.setupOpen = { google: true };
-    beginGoogleSignIn().catch((error) => showToast(error.message || "Google sign-in did not finish."));
+    selectDriveFolder(target);
     return;
   }
-  if (action === "select-drive-folder") return selectDriveFolder(target);
+  if (action === "google-sign-out") {
+    logOutGoogle();
+    return;
+  }
   if (action === "import") return importEl.click();
   if (action === "export-student-pdf" && course) {
     const student = studentById(course, target.dataset.student);
@@ -5539,7 +5460,7 @@ async function resumeGoogle() {
   if (wantsPull && !result?.error && folder && token?.token && canListDrive(token.scope)) {
     drivePull();
   } else if (!result?.error && result?.pending === "folder" && canListDrive(result.token?.scope)) {
-    openDriveBrowser();
+    selectDriveFolder(document.querySelector("[data-action='google-sign-in']"));
   } else if (!result?.error && folder && token?.token && canListDrive(token.scope)) {
     autoDriveSync();
   }

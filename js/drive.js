@@ -1,7 +1,7 @@
 const CLIENT_ID = "648436035100-aicrildqc4nhu4sopsb51j2mcsiueb2m.apps.googleusercontent.com";
 const API_KEY = "AIzaSyDpSdju5nqiZhFg55rTYfR-eTBlP9ZaZ0o";
 const APP_ID = "648436035100";
-const DRIVE = "https://www.googleapis.com/auth/drive";
+const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
 const IDENTITY = "openid email profile";
 const RETURN_PAGE = "/google-return.html";
 const PENDING_KEY = "class-record-google-pending";
@@ -46,7 +46,7 @@ export function prepareGoogle() {
   }));
 }
 
-function redirectFor(scope, pending, prompt) {
+function redirectFor(scope, pending, prompt, incremental = true) {
   sessionStorage.setItem(PENDING_KEY, pending);
   sessionStorage.setItem(RETURN_KEY, `${location.pathname}${location.search}${location.hash}`);
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -54,7 +54,7 @@ function redirectFor(scope, pending, prompt) {
   url.searchParams.set("redirect_uri", location.origin + RETURN_PAGE);
   url.searchParams.set("response_type", "token");
   url.searchParams.set("scope", scope);
-  url.searchParams.set("include_granted_scopes", "true");
+  url.searchParams.set("include_granted_scopes", incremental ? "true" : "false");
   const email = googleAccountEmail();
   if (email) url.searchParams.set("login_hint", email);
   if (prompt) url.searchParams.set("prompt", prompt);
@@ -63,7 +63,25 @@ function redirectFor(scope, pending, prompt) {
 }
 
 export function beginGoogleSignIn() {
-  return redirectFor(IDENTITY, "email", "select_account");
+  const saved = storedGoogleToken();
+  if (canListDrive(saved?.scope || "")) return Promise.resolve(false);
+  return redirectFor(`${IDENTITY} ${DRIVE_FILE}`, "folder", "select_account", false).then(() => true);
+}
+
+export function signOutGoogle() {
+  const saved = readAccessRecord();
+  clearTimeout(refreshTimer);
+  localStorage.removeItem(ACCESS_KEY);
+  sessionStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(ACCOUNT_KEY);
+  sessionStorage.removeItem(ACCOUNT_KEY);
+  window.dispatchEvent(new Event("google-access-ended"));
+  if (!saved?.token) return;
+  fetch("https://oauth2.googleapis.com/revoke", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `token=${encodeURIComponent(saved.token)}`,
+  }).catch(() => {});
 }
 
 function readStored(key) {
@@ -123,8 +141,7 @@ function scheduleRefresh(saved) {
   refreshTimer = setTimeout(() => {
     const email = googleAccountEmail();
     const previous = readAccessRecord();
-    const wanted = String(previous?.scope || "");
-    const scope = wanted.split(/\s+/).includes(DRIVE) ? `${IDENTITY} ${DRIVE}` : IDENTITY;
+    const scope = refreshScope(previous?.scope);
     silentToken(scope, email).then((saved) => {
       if (!saved && scope !== IDENTITY) return silentToken(IDENTITY, email);
       return saved;
@@ -191,8 +208,7 @@ export function restoreGoogleSession() {
   const previous = readAccessRecord();
   const email = googleAccountEmail();
   if (!previous && !email) return Promise.resolve(null);
-  const wanted = String(previous?.scope || "");
-  const scope = wanted.split(/\s+/).includes(DRIVE) ? `${IDENTITY} ${DRIVE}` : IDENTITY;
+  const scope = refreshScope(previous?.scope);
   restorePromise = silentToken(scope, email).then((saved) => {
     if (saved || scope === IDENTITY) return saved;
     return silentToken(IDENTITY, email);
@@ -202,14 +218,19 @@ export function restoreGoogleSession() {
   return restorePromise;
 }
 
+function refreshScope(scope) {
+  const parts = String(scope || "").split(/\s+/);
+  return parts.includes(DRIVE_FILE) ? `${IDENTITY} ${DRIVE_FILE}` : IDENTITY;
+}
+
 export function canListDrive(scope = "") {
-  return String(scope).split(/\s+/).includes(DRIVE);
+  return String(scope).split(/\s+/).includes(DRIVE_FILE);
 }
 
 export function beginDriveFolder() {
   const saved = storedGoogleToken();
   if (canListDrive(saved?.scope || "")) return Promise.resolve(false);
-  return redirectFor(`${IDENTITY} ${DRIVE}`, "folder", "consent").then(() => true);
+  return redirectFor(`${IDENTITY} ${DRIVE_FILE}`, "folder", "consent", false).then(() => true);
 }
 
 function emailFromIdToken(idToken) {
@@ -241,7 +262,7 @@ export async function takeGoogleResult() {
   sessionStorage.removeItem(ERROR_KEY);
   if (error) {
     const closed = error === "access_denied" || error === "popup_closed_by_user";
-    return { pending: pending || "email", error: closed ? "Google sign-in was closed." : "Google did not allow the folder list." };
+    return { pending: pending || "email", error: closed ? "Google sign-in was closed." : "Google did not allow the folder." };
   }
   const saved = storedGoogleToken();
   const idToken = sessionStorage.getItem(ID_KEY) || "";
@@ -275,43 +296,47 @@ function folderParent(parentId) {
   return String(parentId || "root").replace(/'/g, "");
 }
 
-export async function listFolders(token, parentId, pageToken = "") {
-  const parent = folderParent(parentId);
-  const q = `mimeType = 'application/vnd.google-apps.folder' and '${parent}' in parents and trashed = false`;
-  const url = new URL("https://www.googleapis.com/drive/v3/files");
-  url.searchParams.set("q", q);
-  url.searchParams.set("fields", "nextPageToken,files(id,name)");
-  url.searchParams.set("orderBy", "name");
-  url.searchParams.set("pageSize", "100");
-  url.searchParams.set("spaces", "drive");
-  if (pageToken) url.searchParams.set("pageToken", pageToken);
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw await driveFailure(response);
-  const body = await response.json();
-  return {
-    folders: (body.files || []).map((file) => ({ id: file.id, name: file.name || "Folder" })),
-    nextPageToken: body.nextPageToken || "",
-  };
-}
-
-export async function createDriveFolder(token, parentId, name) {
-  const clean = String(name || "").trim().slice(0, 120);
-  if (!clean) throw new Error("Type a folder name.");
-  const response = await fetch("https://www.googleapis.com/drive/v3/files", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      name: clean,
-      mimeType: "application/vnd.google-apps.folder",
-      parents: [folderParent(parentId)],
-    }),
-  });
-  if (!response.ok) throw await driveFailure(response);
-  const folder = await response.json();
-  return { id: folder.id, name: folder.name || clean };
+export function pickDriveFolder(token) {
+  return prepareGoogle().then(() => new Promise((resolve, reject) => {
+    const pickerApi = window.google?.picker;
+    if (!pickerApi) {
+      reject(new Error("Google Drive could not be loaded."));
+      return;
+    }
+    let settled = false;
+    const finish = (folder) => {
+      if (settled) return;
+      settled = true;
+      resolve(folder);
+    };
+    const view = new pickerApi.DocsView(pickerApi.ViewId.FOLDERS)
+      .setIncludeFolders(true)
+      .setSelectFolderEnabled(true)
+      .setMimeTypes("application/vnd.google-apps.folder")
+      .setMode(pickerApi.DocsViewMode.LIST);
+    const picker = new pickerApi.PickerBuilder()
+      .setAppId(APP_ID)
+      .setOAuthToken(token)
+      .setDeveloperKey(API_KEY)
+      .setOrigin(`${location.protocol}//${location.host}`)
+      .setTitle("Select a folder")
+      .addView(view)
+      .setCallback((data) => {
+        if (data?.action === pickerApi.Action.PICKED) {
+          const doc = data.docs?.[0];
+          finish(doc?.id ? { id: doc.id, name: doc.name || "Folder" } : null);
+          return;
+        }
+        if (data?.action === pickerApi.Action.CANCEL) finish(null);
+        if (data?.action === pickerApi.Action.ERROR) {
+          if (settled) return;
+          settled = true;
+          reject(new Error("The Google folder window could not be opened."));
+        }
+      })
+      .build();
+    picker.setVisible(true);
+  }));
 }
 
 function driveQueryName(name) {
