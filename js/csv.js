@@ -128,6 +128,16 @@ export function stateToCsv(state) {
         expectationGroup: item.group || "",
       }));
     }
+    for (const item of course.learningSkills || []) {
+      lines.push(row({
+        type: "skill",
+        courseId: course.id,
+        expectationId: item.id,
+        expectationLabel: item.label,
+        expectationDetail: item.detail,
+        expectationGroup: item.group || "",
+      }));
+    }
     for (const item of course.behaviourExpectations || []) {
       lines.push(row({
         type: "behaviour",
@@ -274,6 +284,7 @@ export function stateFromCsv(text) {
         weekStart: "",
         students: [],
         expectations: [],
+        learningSkills: [],
         behaviourExpectations: [],
         sessions: [],
         entries: [],
@@ -314,13 +325,15 @@ export function stateFromCsv(text) {
         preferredName: value(record, "preferredName"),
         seat: Number(value(record, "seat")),
       });
-    } else if (type === "expectation") {
-      course.expectations.push({
+    } else if (type === "expectation" || type === "skill") {
+      const item = {
         id: value(record, "expectationId"),
         label: value(record, "expectationLabel"),
         detail: value(record, "expectationDetail"),
         group: value(record, "expectationGroup"),
-      });
+      };
+      if (type === "skill" || String(item.id).startsWith("ls-")) course.learningSkills.push(item);
+      else course.expectations.push(item);
     } else if (type === "behaviour") {
       course.behaviourExpectations.push({
         id: value(record, "expectationId"),
@@ -536,9 +549,10 @@ function mergeCourse(local, remote) {
     (remote.students || []).filter((student) => !removedStudents.has(student.id)),
   );
   const expectations = mergeNamedItems(local.expectations, remote.expectations);
+  const skills = mergeNamedItems(local.learningSkills, remote.learningSkills);
   const behaviour = mergeNamedItems(local.behaviourExpectations, remote.behaviourExpectations);
   const sessions = mergeSessions(local.sessions, remote.sessions);
-  const expectationMap = new Map([...expectations.idMap, ...behaviour.idMap]);
+  const expectationMap = new Map([...expectations.idMap, ...skills.idMap, ...behaviour.idMap]);
   const removed = new Set([...(local.deletedEntryIds || []), ...(remote.deletedEntryIds || [])]);
   for (const entry of [...(local.entries || []), ...(remote.entries || [])]) {
     if (entry?.id && removedStudents.has(remap(entry.studentId, students.idMap))) removed.add(entry.id);
@@ -570,6 +584,7 @@ function mergeCourse(local, remote) {
     expectationsManaged: Boolean(local.expectationsManaged || remote.expectationsManaged),
     students: students.students,
     expectations: expectations.items,
+    learningSkills: skills.items,
     behaviourExpectations: behaviour.items,
     sessions: sessions.sessions,
     entries,
@@ -598,9 +613,9 @@ export function coursesOnlyInFolder(localCourses, remoteCourses) {
   return pairedRemote(localCourses, remoteCourses).extra;
 }
 
-export function mergeCourses(localCourses, remoteCourses, { includeNew = true } = {}) {
+export function mergeCourses(localCourses, remoteCourses, { includeNew = true, newCourses = null } = {}) {
   const { pairs, extra } = pairedRemote(localCourses, remoteCourses);
   const merged = pairs.map(({ course, remote }) => (remote ? mergeCourse(course, remote) : course));
-  if (includeNew) merged.push(...extra);
+  if (includeNew) merged.push(...(newCourses || extra));
   return merged;
 }

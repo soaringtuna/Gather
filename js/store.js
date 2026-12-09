@@ -53,9 +53,24 @@ function normalizeEntry(raw) {
 export function normalizeCourse(raw) {
   const grade = Number(raw?.grade);
   const columns = Number(raw?.seatColumns);
-  const expectations = Array.isArray(raw?.expectations)
+  const hadExpectations = Array.isArray(raw?.expectations);
+  const sourceExpectations = hadExpectations
     ? raw.expectations.map(normalizeExpectation).filter(Boolean)
     : defaultExpectations();
+  const savedSkills = Array.isArray(raw?.learningSkills) ? raw.learningSkills.map(normalizeExpectation).filter(Boolean) : [];
+  const expectations = [];
+  const learningSkills = [...savedSkills];
+  const skillIds = new Set(learningSkills.map((item) => item.id));
+  for (const item of sourceExpectations) {
+    if (hadExpectations && String(item.id).startsWith("ls-")) {
+      if (!skillIds.has(item.id)) {
+        learningSkills.push(item);
+        skillIds.add(item.id);
+      }
+      continue;
+    }
+    expectations.push(item);
+  }
   const deletedStudentIds = [...new Set((Array.isArray(raw?.deletedStudentIds) ? raw.deletedStudentIds : []).map((id) => String(id)).filter(Boolean))];
   const removedStudents = new Set(deletedStudentIds);
   const students = (Array.isArray(raw?.students) ? raw.students : [])
@@ -96,6 +111,7 @@ export function normalizeCourse(raw) {
     seatLocked: Boolean(raw?.seatLocked),
     students,
     expectations,
+    learningSkills,
     behaviourExpectations: Array.isArray(raw?.behaviourExpectations) ? raw.behaviourExpectations.map(normalizeExpectation).filter(Boolean) : [],
     expectationsManaged: Boolean(raw?.expectationsManaged),
     curriculumCitation: String(raw?.curriculumCitation || "").trim().slice(0, 400),

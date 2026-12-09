@@ -1,7 +1,7 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=18";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createDriveFolder, downloadDriveFile, googleAccountEmail, listCsvFiles, listFolders, rememberGoogleAccount, restoreGoogleSession, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=16";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=15";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
 import {
   KINDS,
   LEVELS,
@@ -22,21 +22,6 @@ import {
   uid,
 } from "./model.js?v=5";
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
 const modalEl = document.querySelector("#modal");
@@ -47,6 +32,7 @@ let ui = {
   date: todayISO(),
   focus: {},
   behaviourFocus: {},
+  skillFocus: {},
   classDraft: {},
   stick: { kind: "observation", expectationId: null, record: "assessment" },
   capture: null,
@@ -56,7 +42,10 @@ let ui = {
   studentLineIds: {},
   studentDraft: {},
   studentView: "tiles",
+  sortFewest: false,
   setupOpen: {},
+  setupTab: "course",
+  entryMode: "single",
   entriesOpen: {},
   checkpointDraft: {},
   multi: null,
@@ -136,12 +125,12 @@ const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
-  { title: "Connect the curriculum", body: "In Setup, open Assessment Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
-  { title: "Add expectations", body: "In that same list, type any extra expectation on its own line, or press Load Learning Skills. Then press Save Expectation List.", page: "setup", fold: "expectations", target: "#expectation-list" },
+  { title: "Connect the curriculum", body: "In Setup, open Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
+  { title: "Add expectations", body: "In Expectations, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After signing in, press Select Drive Folder. Pick the folder for this class, or make a new one, then press Use This Folder.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
-  { title: "Make the first entry", body: "Open Data Entry. Choose an expectation, tap a student tile, choose a level, and press Save Entry.", page: "class", target: ".floor" },
-  { title: "Set a collection goal", body: "On the Data Entry page, use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Choose a Drive folder", body: "After signing in, press Select Folder. Press a folder and it is used right away. Press a folder inside it if you want one further down.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
+  { title: "Make the first entry", body: "Open Data Entry and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multi is for the same entry across several students.", page: "class", target: ".floor" },
+  { title: "Set a collection goal", body: "On the Data Entry page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
   { title: "Back up the CSV files", body: "In Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
 ];
@@ -154,6 +143,7 @@ function revealGuideStep(step) {
   const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
   if (!course || !step) return;
   if (step.page === "setup") ui.setupOpen = step.fold ? { [step.fold]: true } : {};
+  if ((step.page || "class") === "class" && (step.target === ".floor" || step.target === ".week-plan")) ui.entryMode = "single";
   const hash = hrefFor(course.id, step.page || "class");
   if (location.hash.split("?")[0] !== hash) place(hash);
   render();
@@ -550,6 +540,10 @@ function captureExpectationText(course, capture) {
     const behaviour = knownBehaviour(course, capture.expectationId);
     return expectationDescription(behaviour?.detail) || behaviour?.label || "";
   }
+  if (capture.record === "skill") {
+    const skill = knownSkill(course, capture.expectationId);
+    return expectationDescription(skill?.detail) || skill?.label || "";
+  }
   if (capture.expectationId === "custom") return String(capture.customText || "").trim();
   const found = knownExpectation(course, capture.expectationId);
   return expectationDescription(found?.detail) || found?.label || "";
@@ -637,8 +631,12 @@ function lastSyncText() {
   const stored = localStorage.getItem("class-record-google-synced-at");
   const time = stored ? new Date(stored) : null;
   if (!time || Number.isNaN(time.getTime())) return "Saved: Not Yet";
-  const formatted = time.toLocaleString("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return `Saved: ${formatted}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const hour24 = time.getHours();
+  const hour = hour24 % 12 || 12;
+  const minute = String(time.getMinutes()).padStart(2, "0");
+  const suffix = hour24 < 12 ? "am" : "pm";
+  return `Saved: ${months[time.getMonth()]} ${time.getDate()}, ${hour}:${minute}${suffix}`;
 }
 
 function paintSyncStatus() {
@@ -767,14 +765,14 @@ function canSyncDriveNow() {
 
 function remindToSyncNewClass() {
   if (!googleAccountReady()) {
-    alertAction("This class is only on this device. Sign in on Setup, choose a Google folder, and press Sync Classes with Google Drive.");
+    alertAction("This class is only on this device. Sign in on Setup, choose a Google folder, and press Sync Data.");
     return;
   }
   if (!storedFolder()) {
-    alertAction("This class is only on this device. Choose a Google folder on Setup, then press Sync Classes with Google Drive.");
+    alertAction("This class is only on this device. Choose a Google folder on Setup, then press Sync Data.");
     return;
   }
-  alertAction("This class is only on this device. Press Sync Classes with Google Drive on Setup so a file is saved in your Google folder.");
+  alertAction("This class is only on this device. Press Sync Data so a file is saved in your Google folder.");
 }
 
 function scrollToGoogleSetup() {
@@ -934,6 +932,16 @@ function seatedStudents(course) {
   return [...course.students].sort((a, b) => a.seat - b.seat || studentSortKey(a).localeCompare(studentSortKey(b)));
 }
 
+function studentEntryCount(course, studentId) {
+  return course.entries.filter((entry) => entry.studentId === studentId && !isBehaviourEntry(entry)).length;
+}
+
+function listViewStudents(course) {
+  const students = seatedStudents(course);
+  if (!ui.sortFewest) return students;
+  return [...students].sort((a, b) => studentEntryCount(course, a.id) - studentEntryCount(course, b.id) || a.seat - b.seat || studentSortKey(a).localeCompare(studentSortKey(b)));
+}
+
 function curriculumFor(course) {
   return expectationsForCode(course?.code);
 }
@@ -953,6 +961,17 @@ function knownExpectation(course, id) {
   return loadedExpectations(course).find((item) => item.id === id) || null;
 }
 
+function knownSkill(course, id) {
+  if (!id || !course) return null;
+  return (course.learningSkills || []).find((item) => item.id === id) || null;
+}
+
+function skillChoices(course, selectedId) {
+  return (course.learningSkills || [])
+    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(item.label || item.detail)}</option>`)
+    .join("");
+}
+
 function knownBehaviour(course, id) {
   if (!id || !course) return null;
   return (course.behaviourExpectations || []).find((item) => item.id === id) || null;
@@ -964,13 +983,26 @@ function behaviourChoices(course, selectedId) {
     .join("");
 }
 
+function keepStick(course) {
+  const id = ui.stick.expectationId;
+  if (!id) return;
+  const ok = ui.stick.record === "behaviour"
+    ? knownBehaviour(course, id)
+    : ui.stick.record === "skill"
+      ? knownSkill(course, id)
+      : knownExpectation(course, id);
+  if (!ok) ui.stick.expectationId = null;
+}
+
 function exclusiveFocus(course) {
   if (ui.behaviourFocus[course.id] && !knownBehaviour(course, ui.behaviourFocus[course.id])) ui.behaviourFocus[course.id] = "";
+  if (ui.skillFocus[course.id] && !knownSkill(course, ui.skillFocus[course.id])) ui.skillFocus[course.id] = "";
   const focusId = ui.focus[course.id] || "";
   if (focusId && focusId !== "custom" && !knownExpectation(course, focusId)) ui.focus[course.id] = "";
   if (ui.behaviourFocus[course.id] && ui.focus[course.id]) ui.focus[course.id] = "";
-  if (ui.stick.record === "behaviour" && ui.stick.expectationId && !knownBehaviour(course, ui.stick.expectationId)) ui.stick.expectationId = null;
-  if (ui.stick.record !== "behaviour" && ui.stick.expectationId && !knownExpectation(course, ui.stick.expectationId)) ui.stick.expectationId = null;
+  if (ui.behaviourFocus[course.id] && ui.skillFocus[course.id]) ui.skillFocus[course.id] = "";
+  if (ui.skillFocus[course.id] && ui.focus[course.id]) ui.focus[course.id] = "";
+  keepStick(course);
 }
 
 function expectationMenu(course, selectedId) {
@@ -979,18 +1011,13 @@ function expectationMenu(course, selectedId) {
   const html = items
     .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(item.label || item.detail)}</option>`)
     .join("");
-  const learningSkills = items.some((item) => String(item.id).startsWith("ls-"));
-  const others = items.some((item) => !String(item.id).startsWith("ls-"));
-  const growing = "Growing Success: Assessment, Evaluation, and Reporting in Ontario Schools, 2010";
-  const official = course.curriculumCitation || curriculum.citation;
-  const citation = learningSkills && others && official ? `${official}. ${growing}` : learningSkills ? growing : official;
-  return { citation, html };
+  return { citation: course.curriculumCitation || curriculum.citation || "", html };
 }
 
-function chooseListMode(heading, detail) {
+function chooseListMode(heading, detail, labels = {}) {
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(heading)}</h2><p>${esc(detail)}</p><menu class="stack-menu">
-    <button class="primary" value="replace" type="submit">Replace Current Expectations</button>
-    <button class="primary" value="add" type="submit">Add To Existing List</button>
+    <button class="primary" value="replace" type="submit">${esc(labels.replace || "Replace Current Expectations")}</button>
+    <button class="primary" value="add" type="submit">${esc(labels.add || "Add To Existing List")}</button>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
   </menu></form>`;
   modalEl.showModal();
@@ -1073,7 +1100,10 @@ function learningSkillExpectations() {
 }
 
 function chooseLearningSkillMode() {
-  return chooseListMode("Load Learning Skills", "Replace the current expectations, or add the learning skills to the existing list?");
+  return chooseListMode("Load Learning Skills", "Replace the current learning skills, or add these skills to the existing list?", {
+    replace: "Replace Current Learning Skills",
+    add: "Add To Existing List",
+  });
 }
 
 const SUGGESTED_BEHAVIOURS = [
@@ -1135,6 +1165,24 @@ function visibleExpectations(course) {
   return loadedExpectations(course).map(expectationRecord);
 }
 
+function recordsFromLines(pool, text, newId) {
+  const lines = String(text || "").split("\n").map((line) => line.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const records = (pool || []).map(expectationRecord);
+  const used = new Set();
+  return lines.map((label) => {
+    const found = records.find((item) => !used.has(item.id) && item.label.toLowerCase() === label.toLowerCase());
+    if (!found) return { id: newId(), label, detail: label, group: "" };
+    used.add(found.id);
+    return found;
+  });
+}
+
+function visibleLearningSkills(course) {
+  const field = document.getElementById("skill-list");
+  if (field) return recordsFromLines(course.learningSkills || [], field.value, () => uid("skl"));
+  return (course.learningSkills || []).map(expectationRecord);
+}
+
 function appendExpectations(current, incoming) {
   const next = current.map((item) => ({ ...item }));
   const ids = new Set(next.map((item) => item.id));
@@ -1151,15 +1199,14 @@ function appendExpectations(current, incoming) {
 
 function finishExpectationEdit(course) {
   course.expectationsManaged = true;
-  if (ui.focus[course.id] !== "custom" && !course.expectations.some((item) => item.id === ui.focus[course.id])) ui.focus[course.id] = "";
-  if (ui.stick.record !== "behaviour" && ui.stick.expectationId && !course.expectations.some((item) => item.id === ui.stick.expectationId)) ui.stick.expectationId = null;
+  exclusiveFocus(course);
 }
 
 function applyLearningSkills(course, mode, existing) {
   const skills = learningSkillExpectations();
-  const current = Array.isArray(existing) ? existing : visibleExpectations(course);
-  course.expectations = mode === "add" ? appendExpectations(current, skills) : skills.map(expectationRecord);
-  finishExpectationEdit(course);
+  const current = Array.isArray(existing) ? existing : visibleLearningSkills(course);
+  course.learningSkills = mode === "add" ? appendExpectations(current, skills) : skills.map(expectationRecord);
+  exclusiveFocus(course);
 }
 
 function applyCatalogueExpectations(course, options = {}) {
@@ -1332,6 +1379,7 @@ function isUserExpectation(item) {
 function expectationReady(course, capture) {
   if (!capture) return false;
   if (capture.record === "behaviour") return Boolean(knownBehaviour(course, capture.expectationId));
+  if (capture.record === "skill") return Boolean(knownSkill(course, capture.expectationId));
   if (capture.expectationId === "custom") return capture.customText.trim().length > 0;
   const found = knownExpectation(course, capture.expectationId);
   if (!found) return false;
@@ -1499,7 +1547,7 @@ function paint(route, course) {
     }
     if (alignLevels) {
       scrollLevelsToTop = false;
-      scrollOpenedPanel(document.querySelector(".capture .evidence-actions"));
+      scrollOpenedPanel(document.querySelector(".capture h1"));
     }
     if (alignFold) {
       scrollSetupFold = "";
@@ -1542,8 +1590,38 @@ function scrollOpenedPanel(panel) {
   window.scrollTo(0, Math.max(0, target));
 }
 
+const SETUP_TABS = [
+  ["course", "Course Details"],
+  ["students", "Student List"],
+  ["expectations", "Expectations"],
+  ["skills", "Learning Skills"],
+  ["behaviour", "Behaviour"],
+];
+
+function activeSetupTab() {
+  const opened = SETUP_TABS.find(([id]) => ui.setupOpen[id]);
+  if (opened) return opened[0];
+  return SETUP_TABS.some(([id]) => id === ui.setupTab) ? ui.setupTab : "course";
+}
+
+function showSetupTab(id) {
+  if (!SETUP_TABS.some(([tab]) => tab === id)) return;
+  ui.setupTab = id;
+  for (const [tab] of SETUP_TABS) delete ui.setupOpen[tab];
+  document.querySelectorAll(".setup-tab").forEach((button) => {
+    const on = button.dataset.tab === id;
+    button.classList.toggle("is-active", on);
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  document.querySelectorAll(".setup-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.fold !== id;
+  });
+}
+
 function scrollFoldBelowBar(foldId) {
-  scrollOpenedPanel(document.querySelector(`.setup-fold[data-fold="${CSS.escape(foldId)}"]`));
+  if (SETUP_TABS.some(([id]) => id === foldId)) showSetupTab(foldId);
+  const fold = document.querySelector(`[data-fold="${CSS.escape(foldId)}"]`);
+  scrollOpenedPanel(fold);
 }
 
 function scrollStudentEntriesBelowBar(studentId) {
@@ -1646,9 +1724,6 @@ function shell(route, course, body) {
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
   const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
   const heading = course ? "" : route.name === "new" ? "New Class" : route.name === "home" ? "Classes" : "";
-  const courseLede = course
-    ? `${esc(course.semesterLabel || "Semester Not Set")}${course.period ? ` · P${esc(course.period)}` : ""}`
-    : "";
   const lede = course
     ? ""
     : route.name === "new"
@@ -1658,11 +1733,9 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${heading}</h1>${lede ? `<p class="lede">${lede}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const status = course
-    ? `<div class="status-row"><div class="status-lines">${courseLede ? `<p class="lede course-lede">${courseLede}</p>` : ""}<p class="sub sync-time noprint">${esc(lastSyncText())}</p></div><button type="button" class="sync-icon noprint" data-action="drive-pull" aria-label="Sync Data" title="Sync Classes with Google Drive">${syncIcon()}<span class="sync-label"><span>Sync</span><span>Data</span></span></button></div>`
-    : "";
-  const header = switcher || courseLede
-    ? `<header class="appbar"><div class="class-panel">${switcher}${status}</div></header>`
+  const headerSync = course ? syncControl() : "";
+  const header = switcher
+    ? `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${headerSync}</div></div></header>`
     : "";
   const screen = {
     tools: "is-tools",
@@ -1679,8 +1752,19 @@ function shell(route, course, body) {
     <div class="main">
       ${capturing ? "" : `<div class="topbar">${title}${tabs}</div>`}
       <div id="main" tabindex="-1">${body}</div>
+      ${legalLinks()}
     </div>
   </div>`;
+}
+
+function tabIcon(page) {
+  const paths = {
+    class: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
+    roster: "M19 3h-4.18A3 3 0 0 0 12 1a3 3 0 0 0-2.82 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 0a1 1 0 0 1 1 1h-2a1 1 0 0 1 1-1zM8 9h8v2H8V9zm0 4h8v2H8v-2z",
+    tools: "M22.7 19.3 13.4 10a5.5 5.5 0 0 0-7.3-7.1L9.4 6.2 7.6 8 4.3 4.7A5.5 5.5 0 0 0 10 12.1l9.3 9.3a1 1 0 0 0 1.4 0l2-2a1 1 0 0 0 0-1.4z",
+    setup: "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.48.41l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.59.22L2.71 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.13.22.39.31.59.22l2.39-.96c.51.4 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96c.22.09.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z",
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${paths[page] || ""}"/></svg>`;
 }
 
 function pageSwitch(course, route) {
@@ -1688,17 +1772,19 @@ function pageSwitch(course, route) {
   const pages = [
     ["class", "DATA ENTRY", "page-entry"],
     ["roster", "EVIDENCE", "page-evidence"],
-    ["setup", "SETUP", "page-setup"],
     ["tools", "TOOLS", "page-tools"],
+    ["setup", "SETUP", "page-setup"],
   ];
   const active = pages.find(([page]) => page === current) || pages[0];
   const items = pages
     .map(([page, label, tone]) => {
       const on = page === active[0];
-      return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}>${label}</a>`;
+      return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-label="${label}" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}><span class="tab-icon">${tabIcon(page)}</span><span class="tab-label">${label}</span></a>`;
     })
     .join("");
-  const hint = active[0] === "class" && course ? `<p class="page-hint">Choose an expectation, tap a student tile.</p>` : "";
+  const hint = active[0] === "class" && course
+    ? `<p class="page-hint">${ui.entryMode === "multi" ? "Choose an expectation, then the students for this entry." : "Choose an expectation, tap a student tile."}</p>`
+    : "";
   return `<nav class="tabs" aria-label="Course"><div class="page-tabs" role="tablist">${items}</div>${hint}</nav>`;
 }
 
@@ -1712,7 +1798,6 @@ function renderEmptySetup() {
     <section class="card stack"><p>Create a class to get started.</p><a class="primary setup-add" href="#/new">Create a New Class</a></section>
     ${googlePanel()}
     ${backupPanel()}
-    ${legalLinks()}
   </div>`;
 }
 
@@ -2283,12 +2368,36 @@ function seatLayout(course) {
   return { columns, rows, cells };
 }
 
-function renderClass(course) {
+function entryModeTabs(mode) {
+  const tabs = [["single", "Single"], ["multi", "Multi"]];
+  return `<div class="entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${label}</button>`).join("")}</div>`;
+}
+
+function entryDetailsFields(course) {
   const focusId = ui.focus[course.id] || "";
   const session = sessionOn(course, ui.date);
-  const layout = seatLayout(course);
-  const target = Number(course.weeklyTarget) || 0;
-  const weekStart = weekStartFor(course);
+  const skillFocusId = ui.skillFocus[course.id] || "";
+  const behaviourFocusId = ui.behaviourFocus[course.id] || "";
+  const assessmentFocusId = skillFocusId || behaviourFocusId ? "" : focusId;
+  const expectationOptions = expectationMenu(course, assessmentFocusId);
+  const behaviourOptions = behaviourChoices(course, behaviourFocusId);
+  const draft = classDraft(course.id);
+  return `<div class="class-focus">
+    <label class="field"><input id="class-topic" type="text" placeholder="Current Class Topic (Optional)" aria-label="Topic" value="${esc(session?.topic || "")}" /></label>
+    <label class="field"><input id="class-date" type="date" aria-label="Class Date" value="${esc(ui.date)}" /></label>
+    <label class="field"><select id="focus-expectation" aria-label="Assessment Expectation"><option value="">Choose an Assessment Expectation</option>${expectationOptions.html}${customExpectationOption(assessmentFocusId === "custom")}</select></label>
+    ${assessmentFocusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
+    <label class="field"><select id="focus-skill" aria-label="Learning Skill Expectation"><option value="">Choose a Learning Skill Expectation</option>${skillChoices(course, skillFocusId)}</select></label>
+    <label class="field"><select id="focus-behaviour" aria-label="Behaviour Expectation"><option value="">Choose A Behaviour Expectation</option>${behaviourOptions}</select></label>
+    <div class="doc-note">
+      <p class="doc-title">Active Curriculum Document</p>
+      <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : "This course code does not have a curriculum list loaded yet. Add expectations in Setup."}</p>
+    </div>
+  </div>`;
+}
+
+function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
+  const picked = new Set(picking ? (ui.multi?.ids || []) : []);
   const tiles = layout.cells
     .map((student) => {
       if (!student) return `<div class="tile is-empty" aria-hidden="true"></div>`;
@@ -2296,58 +2405,65 @@ function renderClass(course) {
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
       const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
       const progress = target ? `, ${weekly} of ${target} observations toward the weekly goal` : "";
-      return `<div class="tile ${tone}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span><a href="${captureHref(course.id, student.id)}" aria-label="${esc(studentName(student))}, ${weekly} this week, ${total} total${esc(progress)}"><strong>${esc(studentFirstName(student))}</strong></a><span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
+      const chosen = picked.has(student.id);
+      const label = `${studentName(student)}, ${weekly} this week, ${total} total${progress}${picking ? (chosen ? ", selected" : ", not selected") : ""}`;
+      const face = picking
+        ? `<button type="button" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${chosen ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`
+        : `<a href="${captureHref(course.id, student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></a>`;
+      return `<div class="tile ${tone}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
-  const expectationOptions = expectationMenu(course, focusId);
-  const behaviourFocusId = ui.behaviourFocus[course.id] || "";
-  const behaviourOptions = behaviourChoices(course, behaviourFocusId);
-  const draft = classDraft(course.id);
-  const listView = ui.studentView === "list";
-  const studentOptions = seatedStudents(course)
-    .map((student) => `<option value="${esc(student.id)}">${esc(studentName(student))}</option>`)
+  const listView = !picking && ui.studentView === "list";
+  const studentOptions = listViewStudents(course)
+    .map((student) => {
+      const name = studentName(student);
+      const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
+      return `<option value="${esc(student.id)}">${esc(label)}</option>`;
+    })
     .join("");
+  const seatNote = [
+    picking ? `${picked.size} ${picked.size === 1 ? "student" : "students"} selected.` : "",
+    course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them.",
+  ].filter(Boolean).join(" ");
   const tileBlock = course.students.length
-    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them."}</p>`
+    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${seatNote}</p>`
     : `<p>Add your student to the list in Setup.</p>`;
-  const seatControls = `<p class="tap-note">Tap a tile to add entry.</p>
+  const seatControls = `<p class="tap-note">${picking ? "Tap a tile to include that student." : "Tap a tile to add entry."}</p>
       <div class="row seats-row">
         <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
         <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
-      </div>`;
-  return `<div class="stack class-page">
-    ${sampleBanner(course)}
-    <section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}">
+      </div>
+      ${picking ? `<div class="multi-tools"><button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button></div>` : ""}`;
+  return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}">
       <div class="panel-head">
         <h2>STUDENT LIST</h2>
         <div class="panel-actions">
           <button type="button" class="ghost" data-action="toggle-seat-lock" aria-pressed="${course.seatLocked ? "true" : "false"}">${course.seatLocked ? "Unlock Seats" : "Lock Seats"}</button>
-          <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
+          ${picking ? "" : `<button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>`}
         </div>
       </div>
       ${listView
         ? (course.students.length
-          ? `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`
+          ? `<label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Fewest entries first</label>
+          <label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`
           : `<p>Add your student to the list in Setup.</p>`)
         : `${tileBlock}${seatControls}`}
-    </section>
-    <section class="panel entry-panel">
+    </section>`;
+}
+
+function renderClass(course) {
+  const mode = ui.entryMode === "multi" ? "multi" : "single";
+  const layout = seatLayout(course);
+  const target = Number(course.weeklyTarget) || 0;
+  const weekStart = weekStartFor(course);
+  if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
+  const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
+  const details = `<section class="panel entry-panel${mode === "multi" ? " is-multi" : ""}">
       <h2>NEW ENTRY DETAILS</h2>
-      <div class="class-focus">
-        <label class="field">Assessment Expectation<select id="focus-expectation" aria-label="Assessment Expectation"><option value="">Choose an Assessment Expectation</option>${expectationOptions.html}${customExpectationOption(focusId === "custom")}</select></label>
-        ${focusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
-        <label class="field">Behaviour Expectation<select id="focus-behaviour" aria-label="Behaviour Expectation"><option value="">Choose A Behaviour Expectation</option>${behaviourOptions}</select></label>
-        <label class="field"><input id="class-date" type="date" aria-label="Class Date" value="${esc(ui.date)}" /></label>
-        <label class="field"><input id="class-topic" type="text" placeholder="Current Class Topic (Optional)" aria-label="Topic" value="${esc(session?.topic || "")}" /></label>
-        <div class="doc-note">
-          <p class="doc-title">Active Curriculum Document</p>
-          <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : "This course code does not have a curriculum list loaded yet. Add expectations in Setup."}</p>
-        </div>
-        <button type="button" class="multi-launch" data-action="open-multi" aria-expanded="${ui.multi ? "true" : "false"}">Multiple Entry</button>
-        ${multiEntryPanel(course)}
-      </div>
-    </section>
-    <section class="panel week-plan">
+      ${entryDetailsFields(course)}
+      ${mode === "multi" ? multiEntryPanel(course) : ""}
+    </section>`;
+  const goals = `<section class="panel week-plan">
       <h2>DATA COLLECTION GOALS</h2>
       <label class="field week-date">Week Of<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
       <div class="goal-block">
@@ -2357,19 +2473,25 @@ function renderClass(course) {
         </div>
       </div>
       <p class="week-note">${target ? `Each tile turns yellow until the student has ${target} observation${target === 1 ? "" : "s"} this week, then green.` : "Choose your goal for number of entries per student for the week."}</p>
-    </section>
+    </section>`;
+  const body = mode === "multi" ? `${seatPlan}${details}` : `${seatPlan}${details}${goals}`;
+  return `<div class="stack class-page">
+    ${sampleBanner(course)}
+    <div class="entry-switch">
+      ${entryModeTabs(mode)}
+      <div class="entry-mode-body">${body}</div>
+    </div>
   </div>`;
 }
 
-function percentSlider({ id, min, max, value, disabled, attrs = "" }) {
+function percentSlider({ id, min, max, value, disabled, attrs = "", readoutId = "", readout = "" }) {
   const low = Number(min);
   const high = Number(max);
-  return `<label class="field">Percentage<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="Percentage" /><span class="percent-scale"><span>${low}%</span><span>${high}%</span></span></label>`;
+  return `<div class="percent-row"><label class="field">Percentage<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="Percentage" /></label><span class="percent-now"${readoutId ? ` id="${readoutId}"` : ""}>${esc(readout)}</span></div>`;
 }
 
 function multiEntryPanel(course) {
   if (!ui.multi) return "";
-  const students = seatedStudents(course);
   const picked = new Set(ui.multi.ids);
   const levelButtons = LEVELS.filter((item) => item.id !== "0")
     .map((item) => `<button type="button" class="level-btn" data-action="multi-level" data-level="${item.id}" aria-pressed="${ui.multi.level === item.id}"><b>${item.short}</b><small>${item.band}</small></button>`)
@@ -2378,24 +2500,15 @@ function multiEntryPanel(course) {
   const percent = chosen
     ? Math.min(chosen.max, Math.max(chosen.min, Math.round(Number(ui.multi.percent ?? chosen.midpoint))))
     : 0;
-  const rows = students.length
-    ? students.map((student) => `<button type="button" class="multi-student${picked.has(student.id) ? " is-picked" : ""}" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${picked.has(student.id)}" aria-label="${esc(studentName(student))}">${esc(studentFirstName(student))}</button>`).join("")
-    : `<p class="sub">Add students in Setup first.</p>`;
   return `<div class="multi-box">
     <p class="sub">${picked.size} ${picked.size === 1 ? "student" : "students"} selected.</p>
     <div class="kind-row">
       ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${kind.label}</button>`).join("")}
     </div>
-    <div class="level-row">${levelButtons}</div>
-    <button type="button" class="chip-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">Below Level 1 · Under 50%</button>
-    ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen })}
-    <p class="readout" id="multi-percent-readout">${chosen ? `${percent}%` : "Choose a level"}</p>
-    <div class="multi-tools">
-      <button type="button" class="ghost" data-action="multi-all">Select All</button>
-      <button type="button" class="ghost" data-action="multi-clear">Clear</button>
-    </div>
-    <div class="multi-list" role="group" aria-label="Students for this entry">${rows}</div>
-    <button type="button" class="primary full-button" data-action="multi-review">Review Entries</button>
+    <label class="field">Activity<input id="multi-activity" type="text" maxlength="400" placeholder="Add a custom activity" value="${esc(ui.multi.note || "")}" /></label>
+    <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">&lt; Level 1</button></div>
+    ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen, readoutId: "multi-percent-readout", readout: chosen ? `${percent}%` : "" })}
+    <button type="button" class="primary full-button" data-action="multi-review">Submit Entries</button>
   </div>`;
 }
 
@@ -2405,13 +2518,15 @@ function studentFirstName(student) {
 
 function classEntrySource(course) {
   const behaviourFocusId = knownBehaviour(course, ui.behaviourFocus[course.id]) ? ui.behaviourFocus[course.id] : "";
-  const focusId = behaviourFocusId ? "" : (ui.focus[course.id] || "");
+  const skillFocusId = !behaviourFocusId && knownSkill(course, ui.skillFocus[course.id]) ? ui.skillFocus[course.id] : "";
+  const focusId = behaviourFocusId || skillFocusId ? "" : (ui.focus[course.id] || "");
   const draft = classDraft(course.id);
   const customField = document.getElementById("class-custom-expectation");
   if (customField) draft.text = customField.value;
   const useBehaviour = Boolean(behaviourFocusId);
-  const useCustom = !useBehaviour && focusId === "custom";
-  const found = useBehaviour || useCustom ? null : knownExpectation(course, focusId);
+  const useSkill = Boolean(skillFocusId);
+  const useCustom = !useBehaviour && !useSkill && focusId === "custom";
+  const found = useBehaviour || useSkill || useCustom ? null : knownExpectation(course, focusId);
   const level = levelById(ui.multi?.level);
   let percent = Number(ui.multi?.percent);
   if (!level) percent = 75;
@@ -2420,14 +2535,14 @@ function classEntrySource(course) {
   return {
     date: ui.date,
     kind: ui.multi?.kind || "observation",
-    record: useBehaviour ? "behaviour" : "assessment",
-    expectationId: useBehaviour ? behaviourFocusId : useCustom ? "custom" : found ? focusId : null,
+    record: useBehaviour ? "behaviour" : useSkill ? "skill" : "assessment",
+    expectationId: useBehaviour ? behaviourFocusId : useSkill ? skillFocusId : useCustom ? "custom" : found ? focusId : null,
     customText: useCustom ? draft.text : (isUserExpectation(found) ? (found.detail || found.label || "") : ""),
     saveCustom: useCustom ? draft.saveCustom : true,
     level: level ? level.id : null,
     percent,
     touched: Boolean(level),
-    note: "",
+    note: String(ui.multi?.note || "").trim(),
     photo: "",
     audio: "",
     entryId: null,
@@ -2437,8 +2552,10 @@ function classEntrySource(course) {
 
 function entryPreview(course, source) {
   const behaviourEntry = source.record === "behaviour";
+  const skillEntry = source.record === "skill";
   let label = "";
   if (behaviourEntry) label = knownBehaviour(course, source.expectationId)?.label || "Behaviour";
+  else if (skillEntry) label = knownSkill(course, source.expectationId)?.label || "Learning Skill";
   else if (source.expectationId === "custom") label = source.customText.trim();
   else {
     const found = knownExpectation(course, source.expectationId);
@@ -2485,8 +2602,9 @@ function ensureCapture(course, route) {
       return;
     }
     const behaviourEntry = isBehaviourEntry(entry);
-    const foundExpectation = behaviourEntry ? null : knownExpectation(course, entry.expectationId);
-    const stillThere = behaviourEntry ? Boolean(knownBehaviour(course, entry.expectationId)) : Boolean(foundExpectation);
+    const skill = behaviourEntry ? null : knownSkill(course, entry.expectationId);
+    const foundExpectation = behaviourEntry || skill ? null : knownExpectation(course, entry.expectationId);
+    const stillThere = behaviourEntry ? Boolean(knownBehaviour(course, entry.expectationId)) : Boolean(skill || foundExpectation);
     const userWritten = isUserExpectation(foundExpectation);
     ui.capture = {
       key,
@@ -2494,7 +2612,7 @@ function ensureCapture(course, route) {
       studentId: entry.studentId,
       entryId: entry.id,
       kind: entry.kind,
-      record: behaviourEntry ? "behaviour" : "assessment",
+      record: behaviourEntry ? "behaviour" : skill ? "skill" : "assessment",
       expectationId: behaviourEntry ? (stillThere ? entry.expectationId : null) : (stillThere ? entry.expectationId : "custom"),
       customText: userWritten ? (foundExpectation.detail || foundExpectation.label || entry.expectationLabel) : (behaviourEntry || stillThere ? "" : entry.expectationLabel),
       saveCustom: false,
@@ -2510,20 +2628,25 @@ function ensureCapture(course, route) {
     return;
   }
   const behaviourFocusId = knownBehaviour(course, ui.behaviourFocus[course.id]) ? ui.behaviourFocus[course.id] : "";
-  const focusId = behaviourFocusId ? "" : (ui.focus[course.id] || "");
+  const skillFocusId = !behaviourFocusId && knownSkill(course, ui.skillFocus[course.id]) ? ui.skillFocus[course.id] : "";
+  const focusId = behaviourFocusId || skillFocusId ? "" : (ui.focus[course.id] || "");
   const draft = classDraft(course.id);
   const useBehaviour = Boolean(behaviourFocusId);
-  const useCustom = !useBehaviour && focusId === "custom";
-  const stickExpectation = ui.stick.record === "behaviour" ? null : ui.stick.expectationId;
-  const preferred = useBehaviour ? behaviourFocusId : (focusId || stickExpectation);
+  const useSkill = Boolean(skillFocusId);
+  const useCustom = !useBehaviour && !useSkill && focusId === "custom";
+  const stickSkill = !useBehaviour && !useSkill && !focusId && ui.stick.record === "skill" ? ui.stick.expectationId : null;
+  const stickAssessment = !useBehaviour && !useSkill && !focusId && ui.stick.record !== "behaviour" && ui.stick.record !== "skill" ? ui.stick.expectationId : null;
+  const preferred = useBehaviour ? behaviourFocusId : useSkill ? skillFocusId : useCustom ? "custom" : (focusId || stickSkill || stickAssessment);
+  const record = useBehaviour ? "behaviour" : (useSkill || (preferred && preferred === stickSkill)) ? "skill" : "assessment";
+  const knownPreferred = preferred === "custom" || (record === "behaviour" ? knownBehaviour(course, preferred) : record === "skill" ? knownSkill(course, preferred) : knownExpectation(course, preferred));
   ui.capture = {
     key,
     date: ui.date,
     studentId: route.studentId,
     entryId: null,
     kind: ui.stick.kind || "observation",
-    record: useBehaviour ? "behaviour" : "assessment",
-    expectationId: useBehaviour ? behaviourFocusId : useCustom ? "custom" : knownExpectation(course, preferred) ? preferred : null,
+    record,
+    expectationId: knownPreferred ? preferred : null,
     customText: useCustom ? draft.text : "",
     saveCustom: useCustom ? draft.saveCustom : true,
     level: null,
@@ -2550,12 +2673,14 @@ function entrySaveLabel(course, capture) {
 function renderCapture(course, student) {
   const capture = ui.capture;
   const behaviourEntry = capture.record === "behaviour";
-  const selected = behaviourEntry ? null : knownExpectation(course, capture.expectationId);
+  const skillEntry = capture.record === "skill";
+  const selected = behaviourEntry || skillEntry ? null : knownExpectation(course, capture.expectationId);
+  const skillSelected = skillEntry ? knownSkill(course, capture.expectationId) : null;
   const behaviourSelected = behaviourEntry ? knownBehaviour(course, capture.expectationId) : null;
   const expectationOk = expectationReady(course, capture);
   const ready = capture.touched && expectationOk;
   const saveLabel = entrySaveLabel(course, capture);
-  const expectationOptions = expectationMenu(course, behaviourEntry ? "" : capture.expectationId);
+  const expectationOptions = expectationMenu(course, behaviourEntry || skillEntry ? "" : capture.expectationId);
   const userWritten = isUserExpectation(selected);
   const chosenLevel = capture.touched ? levelById(capture.level) : null;
   const entryPercent = chosenLevel
@@ -2578,16 +2703,20 @@ function renderCapture(course, student) {
         <select id="expectation-select" aria-label="Assessment Expectation">
           <option value="">Choose an Assessment Expectation</option>
           ${expectationOptions.html}
-          ${customExpectationOption(!behaviourEntry && capture.expectationId === "custom")}
+          ${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}
         </select>
       </label>
-      ${!behaviourEntry && capture.expectationId === "custom"
+      ${!behaviourEntry && !skillEntry && capture.expectationId === "custom"
         ? customExpectationFields({ text: capture.customText, saveCustom: capture.saveCustom, textId: "custom-expectation", checkId: "save-custom" })
         : userWritten
           ? `<label class="field">Custom Expectation<textarea id="custom-expectation" maxlength="400">${esc(capture.customText || selected.detail || selected.label)}</textarea></label>`
-          : selected
-            ? `<p class="chosen">${esc(expectationDescription(selected.detail) || selected.label)}</p>`
-            : ""}
+          : ""}
+      <label class="field">Learning Skill Expectation
+        <select id="skill-select" aria-label="Learning Skill Expectation">
+          <option value="">Choose a Learning Skill Expectation</option>
+          ${skillChoices(course, skillSelected ? capture.expectationId : "")}
+        </select>
+      </label>
       <label class="field">Behaviour Expectation
         <select id="behaviour-select" aria-label="Behaviour Expectation">
           <option value="">Choose A Behaviour Expectation</option>
@@ -2596,9 +2725,9 @@ function renderCapture(course, student) {
       </label>
       ${behaviourSelected ? `<p class="chosen">${esc(expectationDescription(behaviourSelected.detail) || behaviourSelected.label)}</p>` : ""}
       <div class="evidence-actions">
-        <button type="button" class="primary" data-action="add-photo">Add Photo</button>
         <button type="button" class="primary" data-action="add-note">Add Note</button>
-        <button type="button" class="primary voice-note ${capture.recording ? "voice-live" : ""}" data-action="toggle-voice">${capture.recording ? "Stop Voice Note" : "Voice Note"}</button>
+        <button type="button" class="primary" data-action="add-photo">Add Photo</button>
+        <button type="button" class="primary voice-note ${capture.recording ? "voice-live" : ""}" data-action="toggle-voice">${capture.recording ? "Stop Voice Note" : "Add Voice Note"}</button>
       </div>
       <input id="entry-photo" class="photo-input" type="file" accept="image/*" />
       ${photoSrc(capture.photo) ? `<img class="entry-photo" alt="Photo For This Entry" src="${capture.photo}" /><button type="button" class="text-button" data-action="remove-photo">Remove Photo</button>` : ""}
@@ -2606,10 +2735,8 @@ function renderCapture(course, student) {
       ${capture.showNote ? `<label class="field" style="margin-top:10px"><input id="entry-note" type="text" maxlength="400" aria-label="Note" value="${esc(capture.note)}" /></label>` : ""}
     </section>
     <section class="dock ${capture.touched ? "is-set" : ""}">
-      <div class="level-row">${levelButtons}</div>
-      <button type="button" class="chip-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">Below Level 1 · Under 50%</button>
-      ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched })}
-      <p class="readout" id="entry-percent-readout">${capture.touched ? `${entryPercent}%` : "Choose a level"}</p>
+      <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">&lt; Level 1</button></div>
+      ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched, readoutId: "entry-percent-readout", readout: capture.touched ? `${entryPercent}%` : "" })}
       <a class="ghost full-button cancel-entry" href="${backHref}">Cancel</a>
       <button id="save-entry" class="save-bar save" type="submit" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
     </section>
@@ -2682,7 +2809,7 @@ function studentReportPage(course, student) {
   const summary = summarizeStudent(course, student);
   const averaged = assessmentForAverage(summary.assessment, summary.mark);
   const average = averageLevel(averaged);
-  const bars = LEVELS.map((level) => `<span class="lv-${level.id}">${level.short} · ${summary.byLevel[level.id]}</span>`).join("");
+  const bars = levelCountTiles(summary.byLevel);
   const notes = String(summary.mark?.comment || "").trim();
   const checkpoints = Array.isArray(summary.mark?.checkpoints) ? summary.mark.checkpoints : [];
   const entries = [...summary.entries].reverse();
@@ -2787,7 +2914,7 @@ function renderRoster(course) {
     .filter((student) => !query || studentName(student).toLowerCase().includes(query))
     .map((student) => {
       const summary = summarizeStudent(course, student);
-      const bars = LEVELS.map((level) => `<span class="lv-${level.id}">${summary.byLevel[level.id]}</span>`).join("");
+      const bars = levelCountTiles(summary.byLevel, `<span class="behaviour-count" title="Behaviour recordings">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`);
       return `<article class="card summary-card">
         <a class="summary-row" href="${studentHref(course.id, student.id)}">
           <span class="summary-person">
@@ -2795,7 +2922,7 @@ function renderRoster(course) {
             ${trendLine(summary.assessment)}
           </span>
           <div class="summary-side">
-            <div class="tally" aria-label="Assessment entries by level, behaviour count, and behaviour signal">${bars}<span class="behaviour-count" title="Behaviour recordings">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}</div>
+            <div class="tally" aria-label="Assessment entries by level, behaviour count, and behaviour signal">${bars}</div>
             <p class="sub">${summary.counts.conversation} conversations · ${summary.counts.observation} observations${summary.behaviour.length ? ` · ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry" : "entries"}` : ""}</p>
           </div>
         </a>
@@ -2809,7 +2936,7 @@ function renderRoster(course) {
     <button type="button" class="primary full-button noprint" data-action="export-class-pdf">Export All Student Reports</button>
     <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="Find A Student" aria-label="Find A Student" /></label>
     <div class="summary-list">${rows || "<p>No students match.</p>"}</div>
-    <p class="sub">The coloured numbers count assessment entries at each level, from Level 4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark.</p>
+    <p class="sub">The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark.</p>
     <button type="button" class="danger full-button noprint" data-action="clear-class-entries">Erase All Entries</button>
   </div>`;
 }
@@ -2968,6 +3095,15 @@ function behaviourSignalMark(entries) {
   return `<span class="signal" role="img" aria-label="${esc(signal.label)}" title="${esc(signal.label)}">${lamps}</span>`;
 }
 
+function levelCountTiles(byLevel, extras = "") {
+  const tiles = LEVELS.map((level) => {
+    const count = byLevel[level.id] || 0;
+    const text = `L${level.id} · ${count}`;
+    return `<span class="lv-${level.id}">${text}</span>`;
+  }).join("");
+  return `<div class="level-counts">${tiles}${extras}</div>`;
+}
+
 function storedLevelValue(mark) {
   const direct = Number(mark?.levelValue);
   if (Number.isFinite(direct)) return Math.round(Math.min(4, Math.max(0, direct)) * 10) / 10;
@@ -3050,7 +3186,7 @@ function renderStudent(course, student) {
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
     <section class="card">
-      <div class="tally student-tally">${LEVELS.map((level) => `<span class="lv-${level.id}">${level.short} · ${summary.byLevel[level.id]}</span>`).join("")}<span class="behaviour-count">Behaviour · ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}</div>
+      <div class="tally student-tally">${levelCountTiles(summary.byLevel, `<span class="behaviour-count">Behaviour · ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`)}</div>
       <p>${summary.counts.conversation} conversations and ${summary.counts.observation} observations. These counts include assessment entries only. The behaviour tally counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below.</p>
       ${groups ? `<ul>${groups}</ul>` : `<p class="sub">No assessment entries yet.</p>`}
     </section>
@@ -3074,8 +3210,7 @@ function renderStudent(course, student) {
       <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceCheckpoint ? ` Entries after ${esc(sinceCheckpoint.name)} on ${esc(formatDate(sinceCheckpoint.date))} are included.` : ""}</p>
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
-      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"` })}
-      <p class="readout" id="percent-readout">${chosen.percent == null ? "" : `${chosen.percent}%`}</p>
+      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
       ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">Use The Average</button>` : ""}
       <label class="field">Notes<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
     </section>
@@ -3104,6 +3239,10 @@ function syncIcon() {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4V1L7 6l5 5V7a5 5 0 0 1 4.9 6h2.02A7 7 0 0 0 12 4zm0 16v3l5-5-5-5v3a5 5 0 0 1-4.9-6H5.08A7 7 0 0 0 12 20z"/></svg>`;
 }
 
+function syncControl() {
+  return `<div class="sync-stack noprint"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="Sync Data" title="Sync Classes with Google Drive">${syncIcon()}<span class="sync-label"><span>Sync</span><span>Data</span></span></button><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
+}
+
 function driveIcon() {
   return `<svg viewBox="0 0 87.3 78" aria-hidden="true"><path fill="#0066da" d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z"/><path fill="#00ac47" d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z"/><path fill="#ea4335" d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z"/><path fill="#00832d" d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z"/><path fill="#2684fc" d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z"/><path fill="#ffba00" d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z"/></svg>`;
 }
@@ -3116,11 +3255,12 @@ function setupFold(id, title, body, extra = "stack") {
 function googlePanel() {
   return setupFold("google", `<span class="google-setup-title">${driveIcon()} GOOGLE DRIVE SETUP</span>`, `<label class="field">Active Google Account<input id="google-account-email" type="text" readonly value="${esc(googleEmail(googleAccountEmail()))}" placeholder="Log in to Google Account Below" /></label>
       <button type="button" class="primary drive-mark" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${googleAccountReady() ? "Connected" : "Sign In"}</span></button>
-      <button type="button" class="primary" data-action="select-drive-folder">Select Drive Folder</button>
-      <label class="field">Google Folder<input id="google-folder-name" type="text" readonly value="${esc(storedFolder()?.name || "")}" placeholder="No Folder Chosen" /></label>
-      <div id="drive-browser"></div>
-      <button type="button" class="ghost drive-sync save" data-action="drive-pull">${driveIcon()} Sync Classes with Google Drive</button>
-      <p class="sub sync-time">${esc(lastSyncText())}</p>`).replace("<details ", "<details id=\"google-panel\" ");
+      <div class="folder-row">
+        <button type="button" class="primary" data-action="select-drive-folder">Select Folder</button>
+        <input id="google-folder-name" type="text" readonly value="${esc(storedFolder()?.name || "")}" placeholder="No Folder Chosen" aria-label="Google Folder" />
+        ${syncControl()}
+      </div>
+      <div id="drive-browser"></div>`).replace("<details ", "<details id=\"google-panel\" ");
 }
 
 function backupPanel() {
@@ -3133,9 +3273,14 @@ function backupPanel() {
 
 function legalLinks() {
   return `<nav class="legal-links noprint" aria-label="Legal documents">
-      <a href="Gather_EULA.pdf" target="_blank" rel="noopener">End User License Agreement</a>
-      <a href="GATHER_Privacy.pdf" target="_blank" rel="noopener">Privacy Policy</a>
+      <a href="EULA.html" target="_blank" rel="noopener">End User License Agreement</a>
+      <span class="legal-bar" aria-hidden="true">|</span>
+      <a href="Privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
     </nav>`;
+}
+
+function setupPanel(id, active, body) {
+  return `<div class="setup-panel" id="setup-panel-${id}" data-fold="${id}" role="tabpanel" aria-labelledby="setup-tab-${id}"${id === active ? "" : " hidden"}>${body}</div>`;
 }
 
 function renderSetup(course) {
@@ -3145,7 +3290,11 @@ function renderSetup(course) {
   const studentLines = draft != null ? draft : listedStudents.map((student) => studentName(student)).join("\n");
   const codeGrade = findOntarioCourse(course.code)?.grade ?? course.grade;
   const behaviourLines = (course.behaviourExpectations || []).map((item) => item.label).join("\n");
-  const courseFold = setupFold("course", "COURSE DETAILS", `<form class="form-grid" data-action="save-course">
+  const skillLines = (course.learningSkills || []).map((item) => item.label).join("\n");
+  const active = activeSetupTab();
+  ui.setupTab = active;
+  const tabs = SETUP_TABS.map(([id, label]) => `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" data-action="setup-tab" data-tab="${id}">${label}</button>`).join("");
+  const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
       <label class="field">Course Title<input name="name" type="text" value="${esc(course.name)}" required /></label>
       <label class="field">Grade<select name="grade">${gradeOptions(codeGrade)}</select></label>
@@ -3154,31 +3303,39 @@ function renderSetup(course) {
       <div class="span-2">
         <button class="primary full-button save" type="submit">Save Course Details</button>
       </div>
-    </form>`, "form-fold");
-  const expectationFold = setupFold("expectations", "ASSESSMENT EXPECTATIONS", `<p>Add custom expectations by simply adding them to the list below or select an option for suggested expectations. One expectation per line only.</p>
-      <button type="button" class="primary full-button" data-action="reload-expectations">Load Expectations From Curriculum</button>
-      <button type="button" class="primary full-button load-follow" data-action="load-learning-skills">Load Learning Skills</button>
-      <textarea id="expectation-list" aria-label="Expectations For This Class, One Per Line" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => item.label).join("\n"))}</textarea>
-      <button type="button" class="primary save" data-action="save-expectation-list">Save Expectation List</button>`);
-  const studentFold = setupFold("students", "STUDENT LIST", `<textarea id="student-list" aria-label="Students, One Name Per Line" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
+    </form>`);
+  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="Students, One Name Per Line" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
       <button type="button" class="primary save" data-action="save-student-list">Save Student List</button>
       <p class="sub">One student per line. Change a name, add a line, or delete a line, then press Save Student List.</p>`);
-  const behaviourFold = setupFold("behaviour", "BEHAVIOUR EXPECTATIONS", `<p>Add behaviour expectations by adding them to the list below or select an option for suggested expectations. One expectation per line only.</p>
+  const expectationPanel = setupPanel("expectations", active, `<p>Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only.</p>
+      <button type="button" class="primary full-button" data-action="reload-expectations">Load Expectations From Curriculum</button>
+      <textarea id="expectation-list" aria-label="Expectations For This Class, One Per Line" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => item.label).join("\n"))}</textarea>
+      <button type="button" class="primary save" data-action="save-expectation-list">Save Expectation List</button>`);
+  const skillPanel = setupPanel("skills", active, `<p>Add learning skills by adding them to the list below, or press Load Learning Skills. One skill per line only.</p>
+      <button type="button" class="primary full-button" data-action="load-learning-skills">Load Learning Skills</button>
+      <textarea id="skill-list" aria-label="Learning Skills, One Per Line" rows="${Math.max(8, (course.learningSkills || []).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-skill-list">Save Learning Skills</button>`);
+  const behaviourPanel = setupPanel("behaviour", active, `<p>Add behaviour expectations by adding them to the list below, or press Load Suggested Behaviour Expectations. One expectation per line only.</p>
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">Load Suggested Behaviour Expectations</button>
       <textarea id="behaviour-list" aria-label="Behaviour Expectations, One Per Line" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list">Save Behaviour Expectation List</button>`);
   return `<div class="stack">
-    ${courseFold}
-    ${studentFold}
-    ${expectationFold}
-    ${behaviourFold}
+    <div class="setup-switch">
+      <div class="setup-tabs" role="tablist" aria-label="Class setup">${tabs}</div>
+      ${coursePanel}
+      ${studentPanel}
+      ${expectationPanel}
+      ${skillPanel}
+      ${behaviourPanel}
+    </div>
     <section class="card stack">
-      <button type="button" class="danger full-button" data-action="delete-course">Delete ${esc(course.code || course.name)}</button>
-      <a class="primary setup-add noprint" href="#/new">Create a New Class</a>
+      <div class="class-actions">
+        <button type="button" class="danger" data-action="delete-course">Delete ${esc(course.code || course.name)}</button>
+        <a class="primary setup-add noprint" href="#/new">Create a New Class</a>
+      </div>
     </section>
     ${googlePanel()}
     ${backupPanel()}
-    ${legalLinks()}
   </div>`;
 }
 
@@ -3188,10 +3345,15 @@ function preparedEntry(course, capture) {
   let expectationId = capture.expectationId;
   let expectationLabel = "";
   const behaviourEntry = capture.record === "behaviour";
+  const skillEntry = capture.record === "skill";
   if (behaviourEntry) {
     const found = knownBehaviour(course, capture.expectationId);
     expectationId = found?.id || null;
     expectationLabel = found?.label || "Behaviour";
+  } else if (skillEntry) {
+    const found = knownSkill(course, capture.expectationId);
+    expectationId = found?.id || null;
+    expectationLabel = found?.label || "Learning Skill";
   } else if (capture.expectationId === "custom") {
     const text = capture.customText.trim();
     expectationLabel = text;
@@ -3247,13 +3409,21 @@ function preparedEntry(course, capture) {
 }
 
 function rememberEntryChoice(course, payload, behaviourEntry, expectationId) {
+  const skill = !behaviourEntry && knownSkill(course, expectationId);
   if (behaviourEntry) {
     ui.stick = { kind: payload.kind, expectationId: expectationId || null, record: "behaviour" };
     ui.behaviourFocus[course.id] = expectationId || "";
+    ui.skillFocus[course.id] = "";
+    ui.focus[course.id] = "";
+  } else if (skill) {
+    ui.stick = { kind: payload.kind, expectationId: expectationId || null, record: "skill" };
+    ui.skillFocus[course.id] = expectationId || "";
+    ui.behaviourFocus[course.id] = "";
     ui.focus[course.id] = "";
   } else {
     ui.stick = { kind: payload.kind, expectationId: expectationId || ui.stick.expectationId, record: "assessment" };
     ui.behaviourFocus[course.id] = "";
+    ui.skillFocus[course.id] = "";
     if (expectationId) ui.focus[course.id] = expectationId;
     else if (ui.focus[course.id] === "custom") ui.focus[course.id] = "";
   }
@@ -3309,7 +3479,9 @@ async function saveMultipleEntries(course) {
   }
   const preview = entryPreview(course, source);
   const topic = preview.topic ? ` Topic: ${preview.topic}.` : "";
-  const summary = `${formatDate(source.date)} · ${preview.behaviourEntry ? "Behaviour · " : ""}${kindById(source.kind).label} · ${preview.label} · ${preview.level.name} · ${source.percent}%.${topic}`;
+  const activity = source.note ? ` Activity: ${source.note}.` : "";
+  const listLabel = preview.behaviourEntry ? "Behaviour · " : source.record === "skill" ? "Learning Skill · " : "";
+  const summary = `${formatDate(source.date)} · ${listLabel}${kindById(source.kind).label} · ${preview.label} · ${preview.level.name} · ${source.percent}%.${topic}${activity}`;
   const names = students.map((student) => `<li>${esc(studentName(student))}</li>`).join("");
   const ok = await confirmDetails({
     title: `Create this entry for ${students.length} ${students.length === 1 ? "student" : "students"}?`,
@@ -3385,7 +3557,7 @@ async function readClassesFromFolder(token, folderId) {
   return courses;
 }
 
-function applyRemoteClasses(remoteCourses, { includeNew = true } = {}) {
+function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = null } = {}) {
   if (!remoteCourses.length) return 0;
   if (!includeNew && coursesOnlyInFolder(db.courses, remoteCourses).length === remoteCourses.length) return 0;
   const before = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
@@ -3394,7 +3566,7 @@ function applyRemoteClasses(remoteCourses, { includeNew = true } = {}) {
   const ready = db.ready;
   db = normalizeState({
     ...db,
-    courses: mergeCourses(db.courses, remoteCourses, { includeNew }),
+    courses: mergeCourses(db.courses, remoteCourses, { includeNew, newCourses }),
     lastCourseId: last,
     backupEmail: email,
   });
@@ -3426,30 +3598,39 @@ function folderClassLabel(course) {
 }
 
 function askImportFolderClasses(courses) {
-  const names = courses.map((course) => folderClassLabel(course)).join(", ");
+  const items = courses.map((course, index) => `<li><label class="check"><input type="checkbox" name="import-course" value="${index}" checked /> ${esc(folderClassLabel(course))}</label></li>`).join("");
   const lead = courses.length === 1
-    ? `${names} is in the Google folder and is not on this device.`
-    : `These classes are in the Google folder and are not on this device: ${names}.`;
-  const question = courses.length === 1
-    ? "Import this class, or sync only the classes already on this device?"
-    : "Import them, or sync only the classes already on this device?";
-  modalEl.innerHTML = `<form method="dialog"><h2>Classes in the Google Folder</h2><p>${esc(lead)} ${question}</p><menu class="stack-menu">
-    <button class="primary" value="import" type="submit">Import Those Classes</button>
+    ? "This class is in the Google folder and is not on this device. Choose it to import, or sync only the classes already on this device."
+    : "These classes are in the Google folder and are not on this device. Choose which ones to import, or sync only the classes already on this device.";
+  modalEl.innerHTML = `<form method="dialog"><h2>Classes in the Google Folder</h2><p>${esc(lead)}</p><ul class="import-list">${items}</ul><p class="sub" id="import-choice-note"></p><menu class="stack-menu">
+    <button class="primary" value="import" type="submit">Import Selected Classes</button>
     <button class="primary" value="match" type="submit">Sync Matching Classes Only</button>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
   </menu></form>`;
+  const form = modalEl.querySelector("form");
+  let choice = null;
+  form.addEventListener("submit", (event) => {
+    const value = event.submitter?.value || "";
+    if (value === "match") {
+      choice = { includeNew: false, courses: [] };
+      return;
+    }
+    if (value !== "import") {
+      choice = null;
+      return;
+    }
+    const picked = [...form.querySelectorAll("input[name='import-course']:checked")].map((box) => courses[Number(box.value)]).filter(Boolean);
+    if (!picked.length) {
+      event.preventDefault();
+      const note = document.getElementById("import-choice-note");
+      if (note) note.textContent = "Choose at least one class, or sync only the classes already on this device.";
+      return;
+    }
+    choice = { includeNew: true, courses: picked };
+  });
   modalEl.showModal();
   return new Promise((resolve) => {
-    let choice = "";
-    modalEl.querySelectorAll("button[value]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (button.value === "import" || button.value === "match" || button.value === "cancel") choice = button.value;
-      });
-    });
-    modalEl.addEventListener("close", () => {
-      const value = choice || modalEl.returnValue;
-      resolve(value === "import" || value === "match" ? value : "");
-    }, { once: true });
+    modalEl.addEventListener("close", () => resolve(choice), { once: true });
   });
 }
 
@@ -3585,6 +3766,10 @@ function openDriveBrowser() {
         crumb.textContent = folder.name;
         crumb.addEventListener("click", () => {
           trail.splice(index + 1);
+          if (folder.id !== "root") {
+            rememberFolder(folder);
+            showToast(`Google folder set to ${folder.name}.`);
+          }
           draw();
         });
         path.append(crumb);
@@ -3613,6 +3798,8 @@ function openDriveBrowser() {
         button.className = "ghost";
         button.textContent = folder.name;
         button.addEventListener("click", () => {
+          rememberFolder(folder);
+          showToast(`Google folder set to ${folder.name}.`);
           trail.push(folder);
           draw();
         });
@@ -3640,6 +3827,8 @@ function openDriveBrowser() {
         createButton.disabled = true;
         try {
           const created = await createDriveFolder(saved.token, current.id, nameInput.value);
+          rememberFolder(created);
+          showToast(`Google folder set to ${created.name}.`);
           trail.push(created);
           draw();
         } catch (error) {
@@ -3648,16 +3837,7 @@ function openDriveBrowser() {
         }
       });
       createRow.append(nameInput, createButton);
-      const useFolder = document.createElement("button");
-      useFolder.type = "button";
-      useFolder.className = "primary";
-      useFolder.textContent = "Use This Folder";
-      useFolder.addEventListener("click", () => {
-        rememberFolder(current);
-        browser.replaceChildren();
-        showToast(`Google folder set to ${current.name}.`);
-      });
-      browser.append(list, createRow, useFolder);
+      browser.append(list, createRow);
     } catch (error) {
       status.textContent = error.message || "The folders could not be opened.";
     }
@@ -3708,6 +3888,7 @@ async function drivePull({ stay = false } = {}) {
     const remote = await readClassesFromFolder(saved.token, folder.id);
     const extras = coursesOnlyInFolder(db.courses, remote);
     let includeNew = true;
+    let newCourses = null;
     if (extras.length) {
       const choice = await askImportFolderClasses(extras);
       if (!choice) {
@@ -3715,9 +3896,10 @@ async function drivePull({ stay = false } = {}) {
         setSyncStatus(before);
         return;
       }
-      includeNew = choice === "import";
+      includeNew = choice.includeNew;
+      newCourses = choice.courses;
     }
-    const added = applyRemoteClasses(remote, { includeNew });
+    const added = applyRemoteClasses(remote, { includeNew, newCourses });
     const generation = syncGeneration;
     const savedClasses = await saveClassesToFolder(saved.token, folder.id, { merge: false });
     if (syncGeneration !== generation) {
@@ -3727,11 +3909,14 @@ async function drivePull({ stay = false } = {}) {
       setSyncStatus("saved");
     }
     const addedText = added ? ` ${added} new ${added === 1 ? "entry" : "entries"} added.` : "";
+    const importedSome = includeNew && newCourses && newCourses.length < extras.length;
     const message = !remote.length
       ? savedClassMessage(savedClasses.names, folder.name)
-      : includeNew
-        ? `Synced ${savedClasses.names.length} ${savedClasses.names.length === 1 ? "class" : "classes"} from ${folder.name}.${addedText || " Everything in the folder is already on this device."}`
-        : `Synced the classes on this device with ${folder.name}.${addedText}`;
+      : importedSome
+        ? `Imported ${newCourses.length} ${newCourses.length === 1 ? "class" : "classes"} from ${folder.name} and synced the classes on this device.${addedText}`
+        : includeNew
+          ? `Synced ${savedClasses.names.length} ${savedClasses.names.length === 1 ? "class" : "classes"} from ${folder.name}.${addedText || " Everything in the folder is already on this device."}`
+          : `Synced the classes on this device with ${folder.name}.${addedText}`;
     showToast(message);
     const place = stay ? window.scrollY : 0;
     render();
@@ -3783,6 +3968,9 @@ async function onClick(event) {
   if (action === "email-backup") return backupClassFiles();
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
   if (action === "google-sign-in") {
+    const signedInCourse = course || courseById(db.lastCourseId) || db.courses[0];
+    place(signedInCourse ? hrefFor(signedInCourse.id, "setup") : "#/setup");
+    ui.setupOpen = { google: true };
     beginGoogleSignIn().catch((error) => showToast(error.message || "Google sign-in did not finish."));
     return;
   }
@@ -3866,6 +4054,28 @@ async function onClick(event) {
     }
     return;
   }
+  if (action === "entry-mode" && course) {
+    const next = target.dataset.mode === "multi" ? "multi" : "single";
+    const topic = document.getElementById("class-topic");
+    const date = document.getElementById("class-date");
+    const custom = document.getElementById("class-custom-expectation");
+    const activity = document.getElementById("multi-activity");
+    if (date?.value) ui.date = date.value;
+    if (topic) {
+      const current = sessionOn(course, ui.date)?.topic || "";
+      const value = topic.value.trim();
+      if (value !== current) {
+        ensureSession(course, ui.date).topic = value;
+        persist();
+      }
+    }
+    if (custom) classDraft(course.id).text = custom.value;
+    if (activity && ui.multi) ui.multi.note = activity.value;
+    ui.entryMode = next;
+    if (next === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
+    render();
+    return;
+  }
   if (action === "open-multi" && course) {
     const source = classEntrySource(course);
     if (!expectationReady(course, source)) {
@@ -3876,7 +4086,7 @@ async function onClick(event) {
       showToast("Add students before making a multiple entry.");
       return;
     }
-    ui.multi = ui.multi ? null : { kind: "observation", level: null, percent: null, ids: [] };
+    ui.multi = ui.multi ? null : { kind: "observation", level: null, percent: null, ids: [], note: "" };
     render();
     return;
   }
@@ -4001,9 +4211,9 @@ async function onClick(event) {
     return;
   }
   if (action === "load-learning-skills" && course) {
-    scrollFoldBelowBar("expectations");
+    scrollFoldBelowBar("skills");
     loadingExpectations = true;
-    const existing = visibleExpectations(course);
+    const existing = visibleLearningSkills(course);
     const choice = await chooseLearningSkillMode();
     if (!choice) {
       loadingExpectations = false;
@@ -4012,7 +4222,7 @@ async function onClick(event) {
     applyLearningSkills(course, choice, existing);
     persist();
     showToast(choice === "add" ? "Learning skills added." : "Learning skills loaded.");
-    scrollSetupFold = "expectations";
+    scrollSetupFold = "skills";
     render();
     setTimeout(() => { loadingExpectations = false; }, 0);
     return;
@@ -4046,6 +4256,15 @@ async function onClick(event) {
     const entry = course.entries.find((item) => item.id === target.dataset.entry);
     const src = photoSrc(entry?.photo);
     if (src) showEntryPhoto(src);
+    return;
+  }
+  if (action === "setup-tab") {
+    showSetupTab(target.dataset.tab);
+    return;
+  }
+  if (action === "save-skill-list" && course) {
+    const saved = syncSkillList(course, document.getElementById("skill-list")?.value || "");
+    if (saved === false) showToast("Saved.");
     return;
   }
   if (action === "save-expectation-list") {
@@ -4360,10 +4579,51 @@ function syncExpectationList(course, text, options = {}) {
     group: item.group || "",
   }));
   course.expectationsManaged = true;
-  if (ui.focus[course.id] !== "custom" && !course.expectations.some((item) => item.id === ui.focus[course.id])) ui.focus[course.id] = "";
-  if (ui.stick.record !== "behaviour" && ui.stick.expectationId && !course.expectations.some((item) => item.id === ui.stick.expectationId)) ui.stick.expectationId = null;
+  exclusiveFocus(course);
   persist();
   showToast("Expectation list saved.");
+  warnIfGoogleMissing();
+  if (options.render !== false) render();
+  return true;
+}
+
+function syncSkillList(course, text, options = {}) {
+  const lines = String(text || "")
+    .split("\n")
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+  const current = course.learningSkills || [];
+  if (lines.join("\n") === current.map((item) => item.label).join("\n")) return false;
+  const used = new Set();
+  const assigned = lines.map((line) => {
+    const found = current.find((item) => !used.has(item.id) && item.label.toLowerCase() === line.toLowerCase());
+    if (!found) return null;
+    used.add(found.id);
+    return found;
+  });
+  const openLines = assigned.flatMap((item, index) => (item ? [] : [index]));
+  const openItems = current.filter((item) => !used.has(item.id));
+  const pairCount = Math.min(openLines.length, openItems.length);
+  for (let index = 0; index < pairCount; index += 1) {
+    const item = openItems[index];
+    item.label = lines[openLines[index]];
+    item.detail = item.label;
+    assigned[openLines[index]] = item;
+    used.add(item.id);
+  }
+  for (let index = pairCount; index < openLines.length; index += 1) {
+    const label = lines[openLines[index]];
+    assigned[openLines[index]] = { id: uid("skl"), label, detail: label, group: "" };
+  }
+  course.learningSkills = assigned.filter(Boolean).map((item) => ({
+    id: item.id,
+    label: item.label,
+    detail: item.detail || item.label,
+    group: item.group || "",
+  }));
+  exclusiveFocus(course);
+  persist();
+  showToast("Learning skills saved.");
   warnIfGoogleMissing();
   if (options.render !== false) render();
   return true;
@@ -4535,6 +4795,11 @@ function onChange(event) {
     }
     return;
   }
+  if (target.id === "sort-fewest") {
+    ui.sortFewest = target.checked;
+    render();
+    return;
+  }
   if (target.id === "student-list-pick" && course && target.value) {
     if (studentById(course, target.value)) location.hash = captureHref(course.id, target.value);
     return;
@@ -4548,14 +4813,30 @@ function onChange(event) {
   }
   if (target.id === "focus-expectation" && course) {
     ui.focus[course.id] = target.value;
-    if (target.value) ui.behaviourFocus[course.id] = "";
+    if (target.value) {
+      ui.behaviourFocus[course.id] = "";
+      ui.skillFocus[course.id] = "";
+    }
+    if (target.value) scrollEntryDetails = true;
+    render();
+    return;
+  }
+  if (target.id === "focus-skill" && course) {
+    ui.skillFocus[course.id] = target.value;
+    if (target.value) {
+      ui.focus[course.id] = "";
+      ui.behaviourFocus[course.id] = "";
+    }
     if (target.value) scrollEntryDetails = true;
     render();
     return;
   }
   if (target.id === "focus-behaviour" && course) {
     ui.behaviourFocus[course.id] = target.value;
-    if (target.value) ui.focus[course.id] = "";
+    if (target.value) {
+      ui.focus[course.id] = "";
+      ui.skillFocus[course.id] = "";
+    }
     if (target.value) scrollEntryDetails = true;
     render();
     return;
@@ -4566,7 +4847,16 @@ function onChange(event) {
       ui.capture.expectationId = target.value;
       const found = knownExpectation(course, target.value);
       if (isUserExpectation(found)) ui.capture.customText = found.detail || found.label;
-    } else if (ui.capture.record !== "behaviour") ui.capture.expectationId = null;
+    } else if (ui.capture.record === "assessment") ui.capture.expectationId = null;
+    render();
+    return;
+  }
+  if (target.id === "skill-select" && ui.capture) {
+    if (target.value) {
+      ui.capture.record = "skill";
+      ui.capture.expectationId = target.value;
+      ui.capture.customText = "";
+    } else if (ui.capture.record === "skill") ui.capture.expectationId = null;
     render();
     return;
   }
@@ -4782,6 +5072,10 @@ function onInput(event) {
   if (target.id === "class-custom-expectation") {
     const courseId = parseRoute().courseId;
     if (courseId) classDraft(courseId).text = target.value;
+    return;
+  }
+  if (target.id === "multi-activity" && ui.multi) {
+    ui.multi.note = target.value;
     return;
   }
   if (target.id === "multi-percent" && ui.multi) {
@@ -5102,6 +5396,19 @@ function holdViewport() {
   });
 }
 
+function googleAuthReturning() {
+  return Boolean(sessionStorage.getItem("class-record-google-pending") || sessionStorage.getItem("class-record-google-error"));
+}
+
+function showGoogleSetupAfterSignIn() {
+  ui.setupOpen = { google: true };
+  const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
+  const hash = course ? hrefFor(course.id, "setup") : "#/setup";
+  if ((location.hash || "#/").split("?")[0] !== hash) location.hash = hash;
+  else render();
+  requestAnimationFrame(() => scrollFoldBelowBar("google"));
+}
+
 function start() {
   const saved = loadState();
   db = saved || emptyState();
@@ -5146,8 +5453,10 @@ function start() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && syncStatus === "pending") scheduleDriveSync();
   });
+  const returningFromGoogle = googleAuthReturning();
+  if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
-  if (!guideHidden()) requestAnimationFrame(() => showGuide(0));
+  if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
   resumeGoogle();
 }
 
@@ -5157,6 +5466,7 @@ async function resumeGoogle() {
   const result = await takeGoogleResult();
   if (result?.email) rememberGoogleAccount(googleEmail(result.email) || result.email);
   if (result?.error) showToast(result.error);
+  if (result) showGoogleSetupAfterSignIn();
   if (!storedGoogleToken()) await restoreGoogleSession();
   refreshGoogleFields();
   const wantsPull = sessionStorage.getItem("class-record-google-pull") === "1" || sessionStorage.getItem("class-record-google-save") === "1";
