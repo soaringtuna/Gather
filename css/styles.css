@@ -420,18 +420,48 @@ h2 { font-size: 1.05rem; }
 .shell.is-capture input[type="range"]::-webkit-slider-runnable-track,
 .shell.is-capture input[type="range"]::-moz-range-track { background: white; }
 .shell.is-capture .dock:not(.is-set) input[type="range"] { opacity: 1; }
-.tool-tab,
-.tool-panel { background: #d1d5db; color: #121417; }
-.tool-tab.is-active { background: #6b7280; color: white; }
+.tool-tab { background: #e5e7eb; color: #121417; }
+.tool-tab.is-active { background: #facc15; color: #121417; }
+.tool-panel { background: #facc15; color: #121417; }
 .tool-panel {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
   gap: 12px;
   padding: 12px 16px 16px;
   border-radius: 0 0 12px 12px;
 }
+.tool-panel > * { width: 100%; }
+.tool-panel .ghost,
+.tool-panel .ghost:hover,
+.tool-panel .ghost:focus,
+.tool-panel .ghost:active {
+  background: white;
+  color: #121417;
+  border-color: white;
+  text-align: center;
+}
+.tool-panel .timer-presets button.is-selected,
+.tool-panel .timer-presets button.is-selected:hover,
+.tool-panel .timer-presets button.is-selected:focus,
+.tool-panel .timer-presets button.is-selected:active {
+  background: #121417;
+  color: white;
+  border-color: #121417;
+}
+.tool-panel .row,
+.tool-panel .timer-presets,
+.tool-panel .group-choice,
+.tool-panel .picker-names,
+.tool-panel .group-grid { justify-content: center; }
+.tool-panel .field { align-items: center; }
+.tool-panel .group-card,
+.tool-panel .group-card h3,
+.tool-panel .group-card ul { text-align: center; }
+.tool-panel .group-card ul { list-style-position: inside; padding-left: 0; }
 .tool-panel[hidden] { display: none; }
 .tool-panel p,
 .tool-panel label,
@@ -507,8 +537,18 @@ button.tool-stage { width: 100%; border: 0; }
 .banner p { margin: 0; }
 .row, .split { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .entry-switch { display: flex; flex-direction: column; }
+.entry-mode,
+.tool-tab { height: auto; min-height: 52px; font-size: 1.05rem; line-height: 1.15; padding: 8px 8px; }
+.entry-mode.is-active,
+.tool-tab.is-active { height: auto; min-height: 62px; }
 .entry-mode { background: #213faf; }
 .entry-mode[data-mode="multi"] { background: #0f7a4b; }
+@media (max-width: 480px) {
+  .entry-mode,
+  .tool-tab { font-size: 0.95rem; min-height: 48px; }
+  .entry-mode.is-active,
+  .tool-tab.is-active { min-height: 58px; }
+}
 .entry-mode-body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 12px; }
 .entry-mode-body > .panel:first-child { border-top-left-radius: 0; border-top-right-radius: 0; }
 .entry-panel { display: flex; flex-direction: column; gap: 12px; background: #213faf; color: white; }
@@ -572,33 +612,33 @@ button.tool-stage { width: 100%; border: 0; }
 .seat-plan .panel-head [data-action="toggle-seat-lock"],
 .seat-plan .panel-head [data-action="toggle-seat-lock"]:hover,
 .seat-plan .panel-head [data-action="toggle-seat-lock"]:focus,
-.seat-plan .panel-head [data-action="toggle-seat-lock"]:active {
-  background: #0f7a4b;
-  color: white;
-  border-color: #0c6340;
-  font-weight: 700;
-}
+.seat-plan .panel-head [data-action="toggle-seat-lock"]:active,
 .seat-plan .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"],
 .seat-plan .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:hover,
 .seat-plan .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:focus,
 .seat-plan .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:active {
-  background: #facc15;
-  color: #121417;
-  border-color: #ca8a04;
+  background: white;
+  color: #213faf;
+  border-color: white;
+  font-weight: 700;
+}
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"],
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:hover,
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:focus,
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:active,
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"],
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:hover,
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:focus,
+.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"][aria-pressed="true"]:active {
+  color: #0f7a4b;
 }
 .seat-plan.is-multi { background: #0f7a4b; }
 .multi-checks { display: flex; flex-direction: column; gap: 4px; }
 .multi-check { min-height: 44px; font-weight: 650; }
 .seat-plan.is-multi .multi-check { color: white; }
-.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"],
-.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:hover,
-.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:focus,
-.seat-plan.is-multi .panel-head [data-action="toggle-seat-lock"]:active {
-  background: white;
-  color: #0f7a4b;
-  border-color: white;
-}
 .panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.seat-plan .panel-head { align-items: center; }
+.seat-plan .panel-actions { flex-wrap: nowrap; flex: none; }
 .seat-plan input,
 .seat-plan select { color: var(--ink); }
 .fewest-sort { font-weight: 650; }
@@ -607,9 +647,10 @@ button.tool-stage { width: 100%; border: 0; }
 .seat-plan .tile.is-met a { color: white; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .panel-head .ghost { flex: none; }
-.seats-row { justify-content: flex-start; }
-.seats-row .field { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
-.seats-row input { width: 4.5rem; }
+.seats-row { flex-wrap: nowrap; justify-content: flex-start; align-items: center; }
+.seats-row .field { flex-direction: row; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.seats-row .ghost { flex: none; }
+.seats-row input { width: 3.4rem; }
 .seats-row input[type="date"] { width: 11rem; }
 .seats-row select { width: 5.5rem; }
 .week-plan { display: flex; flex-direction: column; gap: 12px; background: #213faf; color: white; }

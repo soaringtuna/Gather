@@ -2440,12 +2440,13 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
   const tileBlock = course.students.length
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${seatNote}</p>`
     : `<p>Add your student to the list in Setup.</p>`;
+  const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button>` : "";
   const seatControls = `<p class="tap-note">${picking ? "Tap a tile to include that student." : "Tap a tile to add entry."}</p>
       <div class="row seats-row">
         <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
         <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
-      </div>
-      ${picking ? `<div class="multi-tools"><button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button></div>` : ""}`;
+        ${pickButtons}
+      </div>`;
   return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
       <div class="panel-head">
         <h2>STUDENT LIST</h2>
@@ -2456,15 +2457,14 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
       </div>
       ${listView
         ? (course.students.length
-          ? `<label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Fewest entries first</label>
+          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Fewest entries first</label>${pickButtons}</div>
           ${picking
             ? `<div class="multi-checks" role="group" aria-label="Students for this entry">${listViewStudents(course).map((student) => {
                 const name = studentName(student);
                 const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
                 const chosen = picked.has(student.id);
                 return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
-              }).join("")}</div>
-              <div class="multi-tools"><button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button></div>`
+              }).join("")}</div>`
             : `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`}`
           : `<p>Add your student to the list in Setup.</p>`)
         : `${tileBlock}${seatControls}`}
