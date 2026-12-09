@@ -125,12 +125,12 @@ const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
-  { title: "Connect the curriculum", body: "In Setup, open Expectations and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
-  { title: "Add expectations", body: "In Expectations, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
+  { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
+  { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Choose a Drive folder", body: "After signing in, press Select Folder. Press a folder and it is used right away. Press a folder inside it if you want one further down.", page: "setup", fold: "google", target: "[data-action='select-drive-folder']" },
-  { title: "Make the first entry", body: "Open Data Entry and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multi is for the same entry across several students.", page: "class", target: ".floor" },
-  { title: "Set a collection goal", body: "On the Data Entry page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
+  { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
   { title: "Back up the CSV files", body: "In Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
 ];
@@ -149,7 +149,14 @@ function revealGuideStep(step) {
   render();
   const target = step.target;
   requestAnimationFrame(() => {
-    const el = target ? document.querySelector(target) : document.querySelector(".page-tabs");
+    if (!target) {
+      modalEl.classList.remove("is-top", "is-bottom");
+      modalEl.classList.add("is-center");
+      window.scrollTo(0, 0);
+      return;
+    }
+    modalEl.classList.remove("is-center");
+    const el = document.querySelector(target);
     const dialogHeight = modalEl.getBoundingClientRect().height || 280;
     const rect = el?.getBoundingClientRect();
     const below = rect ? window.innerHeight - rect.bottom : window.innerHeight;
@@ -158,7 +165,7 @@ function revealGuideStep(step) {
     modalEl.classList.toggle("is-top", pinTop);
     modalEl.classList.toggle("is-bottom", !pinTop);
     requestAnimationFrame(() => {
-      const node = target ? document.querySelector(target) : document.querySelector(".page-tabs");
+      const node = document.querySelector(target);
       if (!node) {
         window.scrollTo(0, 0);
         return;
@@ -1593,7 +1600,7 @@ function scrollOpenedPanel(panel) {
 const SETUP_TABS = [
   ["course", "Course Details"],
   ["students", "Student List"],
-  ["expectations", "Expectations"],
+  ["expectations", "Curriculum"],
   ["skills", "Learning Skills"],
   ["behaviour", "Behaviour"],
 ];
@@ -1770,7 +1777,7 @@ function tabIcon(page) {
 function pageSwitch(course, route) {
   const current = route.name === "student" ? "roster" : route.name;
   const pages = [
-    ["class", "DATA ENTRY", "page-entry"],
+    ["class", "COLLECT", "page-entry"],
     ["roster", "EVIDENCE", "page-evidence"],
     ["tools", "TOOLS", "page-tools"],
     ["setup", "SETUP", "page-setup"],
@@ -1789,7 +1796,7 @@ function pageSwitch(course, route) {
 }
 
 function renderNoClass(page) {
-  const title = page === "roster" ? "Evidence" : "Data Entry";
+  const title = page === "roster" ? "Evidence" : "Collect";
   return `<section class="card stack"><h1>${title}</h1><p>Go to Setup and create a class.</p><a class="primary setup-add" href="#/setup">Setup</a></section>`;
 }
 
@@ -1918,9 +1925,16 @@ function runToolSpin(elementId, labels, finalLabel, done) {
   toolSpin = requestAnimationFrame(step);
 }
 
-function toolFold(id, title, body) {
-  const open = tools.open === id ? " open" : "";
-  return `<details class="card tool-fold" data-tool="${esc(id)}"${open}><summary>${esc(title)}</summary><div class="tool-body">${body}</div></details>`;
+const TOOL_TABS = [
+  ["picker", "Random Student"],
+  ["groups", "Group Maker"],
+  ["timers", "Timers"],
+  ["number", "Random Number"],
+  ["word", "Random Word"],
+];
+
+function activeTool() {
+  return TOOL_TABS.some(([id]) => id === tools.open) ? tools.open : "picker";
 }
 
 function renderTools(course) {
@@ -1971,13 +1985,11 @@ function renderTools(course) {
     <p class="sub">Leave this blank for any dictionary word, or type a topic such as animal, castle, or science.</p>
     <div class="tool-stage${tools.word ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">Word</p><p class="tool-name" id="word-spin">${esc(tools.word || "Pick a word")}</p></div>
     <button type="button" class="primary full-button" data-action="pick-word">Pick a Word</button>`;
-  return `<div class="stack">
-    ${toolFold("picker", "RANDOM STUDENT", pickerBody)}
-    ${toolFold("groups", "GROUP MAKER", groupBody)}
-    ${toolFold("timers", "TIMERS", timerBody)}
-    ${toolFold("number", "RANDOM NUMBER", numberBody)}
-    ${toolFold("word", "RANDOM WORD", wordBody)}
-  </div>`;
+  const active = activeTool();
+  const bodies = { picker: pickerBody, groups: groupBody, timers: timerBody, number: numberBody, word: wordBody };
+  const tabs = TOOL_TABS.map(([id, label]) => `<button type="button" class="setup-tab tool-tab${id === active ? " is-active" : ""}" role="tab" aria-selected="${id === active ? "true" : "false"}" data-action="tool-tab" data-tab="${id}">${label}</button>`).join("");
+  const panels = TOOL_TABS.map(([id]) => `<div class="tool-panel" role="tabpanel" data-tool="${id}"${id === active ? "" : " hidden"}>${bodies[id]}</div>`).join("");
+  return `<div class="setup-switch tool-switch"><div class="setup-tabs tool-tabs" role="tablist" aria-label="Tools">${tabs}</div>${panels}</div>`;
 }
 
 const GENERAL_WORDS = ["river", "garden", "bridge", "market", "window", "forest", "pencil", "circle", "silver", "journey", "candle", "harbor", "puzzle", "meadow", "lantern", "compass", "orchard", "marble", "thunder", "village", "beacon", "harvest", "mirror", "summit", "canvas", "pebble", "voyage", "library", "shadow", "anchor"];
@@ -2369,8 +2381,8 @@ function seatLayout(course) {
 }
 
 function entryModeTabs(mode) {
-  const tabs = [["single", "Single"], ["multi", "Multi"]];
-  return `<div class="entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${label}</button>`).join("")}</div>`;
+  const tabs = [["single", "Single"], ["multi", "Multiple"]];
+  return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${label}</button>`).join("")}</div>`;
 }
 
 function entryDetailsFields(course) {
@@ -2413,7 +2425,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
       return `<div class="tile ${tone}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
-  const listView = !picking && ui.studentView === "list";
+  const listView = ui.studentView === "list";
   const studentOptions = listViewStudents(course)
     .map((student) => {
       const name = studentName(student);
@@ -2434,18 +2446,26 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
         <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
       </div>
       ${picking ? `<div class="multi-tools"><button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button></div>` : ""}`;
-  return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}">
+  return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
       <div class="panel-head">
         <h2>STUDENT LIST</h2>
         <div class="panel-actions">
           <button type="button" class="ghost" data-action="toggle-seat-lock" aria-pressed="${course.seatLocked ? "true" : "false"}">${course.seatLocked ? "Unlock Seats" : "Lock Seats"}</button>
-          ${picking ? "" : `<button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>`}
+          <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
         </div>
       </div>
       ${listView
         ? (course.students.length
           ? `<label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Fewest entries first</label>
-          <label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`
+          ${picking
+            ? `<div class="multi-checks" role="group" aria-label="Students for this entry">${listViewStudents(course).map((student) => {
+                const name = studentName(student);
+                const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
+                const chosen = picked.has(student.id);
+                return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
+              }).join("")}</div>
+              <div class="multi-tools"><button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button></div>`
+            : `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`}`
           : `<p>Add your student to the list in Setup.</p>`)
         : `${tileBlock}${seatControls}`}
     </section>`;
@@ -2505,7 +2525,6 @@ function multiEntryPanel(course) {
     <div class="kind-row">
       ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${kind.label}</button>`).join("")}
     </div>
-    <label class="field">Activity<input id="multi-activity" type="text" maxlength="400" placeholder="Add a custom activity" value="${esc(ui.multi.note || "")}" /></label>
     <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">&lt; Level 1</button></div>
     ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen, readoutId: "multi-percent-readout", readout: chosen ? `${percent}%` : "" })}
     <button type="button" class="primary full-button" data-action="multi-review">Submit Entries</button>
@@ -4045,6 +4064,14 @@ async function onClick(event) {
     render();
     return;
   }
+  if (action === "tool-tab") {
+    const next = TOOL_TABS.some(([id]) => id === target.dataset.tab) ? target.dataset.tab : "picker";
+    if (tools.open !== next) {
+      tools.open = next;
+      render();
+    }
+    return;
+  }
   if (action === "set-weekly" && course) {
     const count = Number(target.dataset.count);
     if (count >= 0 && count <= 5 && course.weeklyTarget !== count) {
@@ -4059,7 +4086,6 @@ async function onClick(event) {
     const topic = document.getElementById("class-topic");
     const date = document.getElementById("class-date");
     const custom = document.getElementById("class-custom-expectation");
-    const activity = document.getElementById("multi-activity");
     if (date?.value) ui.date = date.value;
     if (topic) {
       const current = sessionOn(course, ui.date)?.topic || "";
@@ -4070,7 +4096,6 @@ async function onClick(event) {
       }
     }
     if (custom) classDraft(course.id).text = custom.value;
-    if (activity && ui.multi) ui.multi.note = activity.value;
     ui.entryMode = next;
     if (next === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
     render();
@@ -5072,10 +5097,6 @@ function onInput(event) {
   if (target.id === "class-custom-expectation") {
     const courseId = parseRoute().courseId;
     if (courseId) classDraft(courseId).text = target.value;
-    return;
-  }
-  if (target.id === "multi-activity" && ui.multi) {
-    ui.multi.note = target.value;
     return;
   }
   if (target.id === "multi-percent" && ui.multi) {
