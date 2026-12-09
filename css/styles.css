@@ -599,7 +599,7 @@ button.tool-stage { width: 100%; border: 0; }
 .seat-plan label,
 .seat-plan .sub,
 .seat-plan p { color: white; }
-.tap-note { margin: 0; }
+.tap-note { margin: 0; text-align: left; align-self: stretch; }
 .seat-plan .ghost { color: white; border-color: rgba(255, 255, 255, 0.7); background: transparent; }
 .seat-plan .panel-head .ghost,
 .seat-plan .panel-head .ghost:hover,
@@ -609,6 +609,16 @@ button.tool-stage { width: 100%; border: 0; }
   color: white;
   border-color: rgba(255, 255, 255, 0.7);
 }
+.seat-plan .panel-head .seat-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.seat-plan .panel-head .seat-lock svg { width: 26px; height: 26px; display: block; }
 .seat-plan .panel-head [data-action="toggle-seat-lock"],
 .seat-plan .panel-head [data-action="toggle-seat-lock"]:hover,
 .seat-plan .panel-head [data-action="toggle-seat-lock"]:focus,
@@ -633,8 +643,8 @@ button.tool-stage { width: 100%; border: 0; }
   color: #0f7a4b;
 }
 .seat-plan.is-multi { background: #0f7a4b; }
-.multi-checks { display: flex; flex-direction: column; gap: 4px; }
-.multi-check { min-height: 44px; font-weight: 650; }
+.multi-checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; row-gap: 2px; }
+.multi-check { min-height: 32px; font-weight: 650; }
 .seat-plan.is-multi .multi-check { color: white; }
 .panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .seat-plan .panel-head { align-items: center; }
@@ -936,6 +946,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .dock .readout { margin: 0; font-size: 1.05rem; font-weight: 700; }
 .dock:not(.is-set) input[type="range"] { opacity: 0.45; }
 .back { font-weight: 650; text-decoration: none; color: var(--ink-soft); }
+.expect-kind-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.expect-kind { min-height: 48px; padding: 6px 4px; font-size: 0.92rem; line-height: 1.15; text-align: center; white-space: normal; }
 .kind-row, .level-row { display: grid; gap: 8px; }
 .kind-row { grid-template-columns: 1fr 1fr; }
 .kind-btn { min-height: 48px; font-size: 1.05rem; padding: 8px 10px; }
@@ -1304,6 +1316,7 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
   }
   .span-2 { grid-column: auto; }
   .kind-btn { min-height: 48px; font-size: 1rem; }
+  .expect-kind { font-size: 0.78rem; }
   .level-btn { min-height: 64px; }
   .level-btn b { font-size: 1.35rem; }
   .level-btn small { font-size: 0.68rem; }

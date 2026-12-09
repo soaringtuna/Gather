@@ -33,6 +33,7 @@ let ui = {
   focus: {},
   behaviourFocus: {},
   skillFocus: {},
+  expectKind: {},
   classDraft: {},
   stick: { kind: "observation", expectationId: null, record: "assessment" },
   capture: null,
@@ -2385,27 +2386,52 @@ function entryModeTabs(mode) {
   return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${label}</button>`).join("")}</div>`;
 }
 
+function expectKind(course) {
+  const saved = ui.expectKind[course.id];
+  if (saved === "skill" || saved === "behaviour" || saved === "curriculum") return saved;
+  if (ui.behaviourFocus[course.id]) return "behaviour";
+  if (ui.skillFocus[course.id]) return "skill";
+  return "curriculum";
+}
+
 function entryDetailsFields(course) {
-  const focusId = ui.focus[course.id] || "";
   const session = sessionOn(course, ui.date);
-  const skillFocusId = ui.skillFocus[course.id] || "";
-  const behaviourFocusId = ui.behaviourFocus[course.id] || "";
-  const assessmentFocusId = skillFocusId || behaviourFocusId ? "" : focusId;
-  const expectationOptions = expectationMenu(course, assessmentFocusId);
-  const behaviourOptions = behaviourChoices(course, behaviourFocusId);
+  const kind = expectKind(course);
+  ui.expectKind[course.id] = kind;
+  const focusId = kind === "curriculum" ? (ui.focus[course.id] || "") : "";
+  const skillFocusId = kind === "skill" ? (ui.skillFocus[course.id] || "") : "";
+  const behaviourFocusId = kind === "behaviour" ? (ui.behaviourFocus[course.id] || "") : "";
+  const expectationOptions = expectationMenu(course, focusId);
   const draft = classDraft(course.id);
+  const menus = {
+    curriculum: `<option value="">Choose a Curriculum Expectation</option>${expectationOptions.html}${customExpectationOption(focusId === "custom")}`,
+    skill: `<option value="">Choose a Learning Skill Expectation</option>${skillChoices(course, skillFocusId)}`,
+    behaviour: `<option value="">Choose A Behaviour Expectation</option>${behaviourChoices(course, behaviourFocusId)}`,
+  };
+  const labels = { curriculum: "Curriculum Expectation", skill: "Learning Skill Expectation", behaviour: "Behaviour Expectation" };
+  const types = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
   return `<div class="class-focus">
     <label class="field"><input id="class-topic" type="text" placeholder="Current Class Topic (Optional)" aria-label="Topic" value="${esc(session?.topic || "")}" /></label>
     <label class="field"><input id="class-date" type="date" aria-label="Class Date" value="${esc(ui.date)}" /></label>
-    <label class="field"><select id="focus-expectation" aria-label="Assessment Expectation"><option value="">Choose an Assessment Expectation</option>${expectationOptions.html}${customExpectationOption(assessmentFocusId === "custom")}</select></label>
-    ${assessmentFocusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
-    <label class="field"><select id="focus-skill" aria-label="Learning Skill Expectation"><option value="">Choose a Learning Skill Expectation</option>${skillChoices(course, skillFocusId)}</select></label>
-    <label class="field"><select id="focus-behaviour" aria-label="Behaviour Expectation"><option value="">Choose A Behaviour Expectation</option>${behaviourOptions}</select></label>
-    <div class="doc-note">
+    <div class="expect-kind-row" role="group" aria-label="Expectation type">${types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="expect-kind" data-kind="${id}" aria-pressed="${kind === id ? "true" : "false"}">${label}</button>`).join("")}</div>
+    <label class="field"><select id="focus-expectation" aria-label="${labels[kind]}">${menus[kind]}</select></label>
+    ${kind === "curriculum" && focusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
+    ${kind === "curriculum" ? `<div class="doc-note">
       <p class="doc-title">Active Curriculum Document</p>
       <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : "This course code does not have a curriculum list loaded yet. Add expectations in Setup."}</p>
-    </div>
+    </div>` : ""}
   </div>`;
+}
+
+function seatLockIcon(locked) {
+  return locked
+    ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-3 0h-4V7a2 2 0 1 1 4 0v2z"/></svg>`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9V7a4 4 0 0 0-7.2-2.4l1.5 1.3A2 2 0 0 1 15 7v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm0 10H7v-8h10v8z"/></svg>`;
+}
+
+function seatLockButton(locked) {
+  const label = locked ? "Unlock Seats" : "Lock Seats";
+  return `<button type="button" class="ghost seat-lock" data-action="toggle-seat-lock" aria-pressed="${locked ? "true" : "false"}" aria-label="${label}">${seatLockIcon(locked)}</button>`;
 }
 
 function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
@@ -2435,14 +2461,14 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
     .join("");
   const seatNote = [
     picking ? `${picked.size} ${picked.size === 1 ? "student" : "students"} selected.` : "",
-    course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them.",
+    course.seatLocked ? "" : "Drag tiles to rearrange them.",
   ].filter(Boolean).join(" ");
   const tileBlock = course.students.length
-    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div><p class="sub seat-note">${seatNote}</p>`
+    ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div>${seatNote ? `<p class="sub seat-note">${seatNote}</p>` : ""}`
     : `<p>Add your student to the list in Setup.</p>`;
   const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button>` : "";
-  const seatControls = `<p class="tap-note">${picking ? "Tap a tile to include that student." : "Tap a tile to add entry."}</p>
-      <div class="row seats-row">
+  const tapNote = `<p class="tap-note">${picking ? "Tap a tile to include that student." : "Tap a tile to add entry."}</p>`;
+  const seatControls = `<div class="row seats-row">
         <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
         <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
         ${pickButtons}
@@ -2451,13 +2477,13 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
       <div class="panel-head">
         <h2>STUDENT LIST</h2>
         <div class="panel-actions">
-          <button type="button" class="ghost" data-action="toggle-seat-lock" aria-pressed="${course.seatLocked ? "true" : "false"}">${course.seatLocked ? "Unlock Seats" : "Lock Seats"}</button>
+          ${seatLockButton(course.seatLocked)}
           <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
         </div>
       </div>
       ${listView
         ? (course.students.length
-          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Fewest entries first</label>${pickButtons}</div>
+          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Sort List Fewest Entries First</label>${pickButtons}</div>
           ${picking
             ? `<div class="multi-checks" role="group" aria-label="Students for this entry">${listViewStudents(course).map((student) => {
                 const name = studentName(student);
@@ -2467,7 +2493,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
               }).join("")}</div>`
             : `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`}`
           : `<p>Add your student to the list in Setup.</p>`)
-        : `${tileBlock}${seatControls}`}
+        : `${tapNote}${tileBlock}${seatControls}`}
     </section>`;
 }
 
@@ -2720,7 +2746,7 @@ function renderCapture(course, student) {
     <section class="capture-expectations">
       <label class="field">Assessment Expectation
         <select id="expectation-select" aria-label="Assessment Expectation">
-          <option value="">Choose an Assessment Expectation</option>
+          <option value="">Choose a Curriculum Expectation</option>
           ${expectationOptions.html}
           ${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}
         </select>
@@ -4047,11 +4073,16 @@ async function onClick(event) {
     course.seatLocked = !course.seatLocked;
     persist();
     target.setAttribute("aria-pressed", course.seatLocked ? "true" : "false");
-    target.textContent = course.seatLocked ? "Unlock Seats" : "Lock Seats";
+    target.setAttribute("aria-label", course.seatLocked ? "Unlock Seats" : "Lock Seats");
+    target.innerHTML = seatLockIcon(course.seatLocked);
     const plan = target.closest(".seat-plan");
     if (plan) plan.classList.toggle("is-locked", course.seatLocked);
     const note = plan?.querySelector(".seat-note");
-    if (note) note.textContent = course.seatLocked ? "Seating is locked." : "Drag tiles to rearrange them.";
+    if (note) {
+      const selected = note.textContent.match(/\d+ students? selected\./)?.[0] || "";
+      note.textContent = [selected, course.seatLocked ? "" : "Drag tiles to rearrange them."].filter(Boolean).join(" ");
+      note.hidden = !note.textContent;
+    }
     const cols = document.getElementById("seat-columns");
     const rows = document.getElementById("seat-rows");
     if (cols) cols.disabled = course.seatLocked;
@@ -4079,6 +4110,15 @@ async function onClick(event) {
       persist();
       render();
     }
+    return;
+  }
+  if (action === "expect-kind" && course) {
+    const kind = target.dataset.kind === "skill" || target.dataset.kind === "behaviour" ? target.dataset.kind : "curriculum";
+    ui.expectKind[course.id] = kind;
+    if (kind !== "curriculum") ui.focus[course.id] = "";
+    if (kind !== "skill") ui.skillFocus[course.id] = "";
+    if (kind !== "behaviour") ui.behaviourFocus[course.id] = "";
+    render();
     return;
   }
   if (action === "entry-mode" && course) {
@@ -4837,11 +4877,10 @@ function onChange(event) {
     return;
   }
   if (target.id === "focus-expectation" && course) {
-    ui.focus[course.id] = target.value;
-    if (target.value) {
-      ui.behaviourFocus[course.id] = "";
-      ui.skillFocus[course.id] = "";
-    }
+    const kind = expectKind(course);
+    ui.focus[course.id] = kind === "curriculum" ? target.value : "";
+    ui.skillFocus[course.id] = kind === "skill" ? target.value : "";
+    ui.behaviourFocus[course.id] = kind === "behaviour" ? target.value : "";
     if (target.value) scrollEntryDetails = true;
     render();
     return;
