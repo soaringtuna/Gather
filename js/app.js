@@ -1,5 +1,5 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, downloadDriveFile, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=18";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, downloadDriveFile, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=19";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
 import {
@@ -129,7 +129,7 @@ const GUIDE_STEPS = [
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After Sign In, Google opens a window of your folders. Select the folder Gather should use. Press the signed-in account button later to pick a different one.", page: "setup", fold: "google", target: "#google-folder-name" },
+  { title: "Choose a Drive folder", body: "After you are signed in, press the folder button. Google opens a window of your folders. The button shows the folder you select.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
@@ -3307,9 +3307,10 @@ function signInLabel() {
 
 function googlePanel() {
   const signedIn = googleSignedIn();
+  const folderName = storedFolder()?.name || "";
   return setupFold("google", `<span class="google-setup-title">${driveIcon()} GOOGLE DRIVE SETUP</span>`, `<div class="folder-row google-account-row">
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
-        <input id="google-folder-name" type="text" readonly value="${esc(storedFolder()?.name || "")}" placeholder="No Folder Chosen" aria-label="Google Folder" />
+        <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="Google Folder">${esc(folderName || "Choose Folder")}</button>
       </div>
       <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>Log Out</button>`).replace("<details ", "<details id=\"google-panel\" ");
 }
@@ -3772,18 +3773,23 @@ function storedFolder() {
   }
 }
 
+function showFolderChoice(name) {
+  const button = document.getElementById("google-folder-name");
+  if (!button) return;
+  button.textContent = name || "Choose Folder";
+  button.classList.toggle("is-empty", !name);
+}
+
 function rememberFolder(folder) {
   const saved = { id: String(folder.id), name: String(folder.name || "Folder").slice(0, 120) };
   localStorage.setItem("class-record-google-folder", JSON.stringify(saved));
-  const input = document.getElementById("google-folder-name");
-  if (input) input.value = saved.name;
+  showFolderChoice(saved.name);
 }
 
 function refreshGoogleFields() {
-  const folder = document.getElementById("google-folder-name");
   const signIn = document.getElementById("google-sign-in-label");
   const signedIn = googleSignedIn();
-  if (folder) folder.value = storedFolder()?.name || "";
+  showFolderChoice(storedFolder()?.name || "");
   if (signIn) {
     signIn.textContent = signInLabel();
     signIn.closest("button")?.classList.toggle("is-signed-in", signedIn);
@@ -3792,13 +3798,17 @@ function refreshGoogleFields() {
   if (signOut) signOut.disabled = !signedIn;
 }
 
-async function selectDriveFolder(button) {
+async function chooseDriveFolder(button) {
+  if (!googleSignedIn()) {
+    showToast("Sign in first.");
+    return;
+  }
   if (button?.disabled) return;
   if (button) button.disabled = true;
   try {
-    if (await beginGoogleSignIn()) return;
+    if (await beginDriveFolder()) return;
     const saved = storedGoogleToken();
-    if (!saved?.token) {
+    if (!saved?.token || !canListDrive(saved.scope)) {
       showToast("Sign in first.");
       return;
     }
@@ -3931,12 +3941,14 @@ async function onClick(event) {
   if (action === "email-backup") return backupClassFiles();
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
   if (action === "google-sign-in") {
+    if (googleSignedIn()) return;
     const signedInCourse = course || courseById(db.lastCourseId) || db.courses[0];
     place(signedInCourse ? hrefFor(signedInCourse.id, "setup") : "#/setup");
     ui.setupOpen = { google: true };
-    selectDriveFolder(target);
+    beginGoogleSignIn().catch((error) => showToast(error.message || "Google sign-in did not finish."));
     return;
   }
+  if (action === "choose-drive-folder") return chooseDriveFolder(target);
   if (action === "google-sign-out") {
     logOutGoogle();
     return;
@@ -5460,7 +5472,7 @@ async function resumeGoogle() {
   if (wantsPull && !result?.error && folder && token?.token && canListDrive(token.scope)) {
     drivePull();
   } else if (!result?.error && result?.pending === "folder" && canListDrive(result.token?.scope)) {
-    selectDriveFolder(document.querySelector("[data-action='google-sign-in']"));
+    chooseDriveFolder(document.getElementById("google-folder-name"));
   } else if (!result?.error && folder && token?.token && canListDrive(token.scope)) {
     autoDriveSync();
   }

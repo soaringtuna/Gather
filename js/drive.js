@@ -42,7 +42,19 @@ export function prepareGoogle() {
       resolve();
       return;
     }
-    window.gapi.load("picker", { callback: resolve, onerror: () => reject(new Error("Google Drive could not be loaded.")) });
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      reject(new Error("Google Drive could not be loaded."));
+    };
+    window.gapi.load("picker", { callback: done, onerror: fail });
+    setTimeout(fail, 12000);
   }));
 }
 
@@ -63,9 +75,8 @@ function redirectFor(scope, pending, prompt, incremental = true) {
 }
 
 export function beginGoogleSignIn() {
-  const saved = storedGoogleToken();
-  if (canListDrive(saved?.scope || "")) return Promise.resolve(false);
-  return redirectFor(`${IDENTITY} ${DRIVE_FILE}`, "folder", "select_account", false).then(() => true);
+  if (googleAccountEmail() && storedGoogleToken()?.token) return Promise.resolve(false);
+  return redirectFor(IDENTITY, "email", "select_account").then(() => true);
 }
 
 export function signOutGoogle() {

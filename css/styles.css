@@ -142,7 +142,8 @@ a { color: var(--green-2); }
 .folder-row.google-account-row > .primary.is-signed-in,
 .folder-row.google-account-row > .primary.is-signed-in:hover,
 .folder-row.google-account-row > .primary.is-signed-in:focus { background: #0f7a4b; color: white; }
-.folder-row.google-account-row > input { flex: 1 1 0; width: auto; }
+.folder-row.google-account-row > .folder-choice { flex: 1 1 0; width: auto; min-width: 0; min-height: 52px; margin: 0; background: white; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font-weight: 650; text-align: left; padding: 10px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-row.google-account-row > .folder-choice.is-empty { color: var(--ink); text-align: center; font-weight: 700; }
 .folder-row .sync-stack { flex: none; }
 .import-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: min(240px, 40vh); overflow: auto; }
 .full-button.load-follow { margin-top: 12px; }
@@ -364,6 +365,7 @@ h2 { font-size: 1.05rem; }
   .class-pick select { font-size: 0.88rem; min-height: 48px; padding: 8px 34px 8px 8px; }
   .folder-row > .primary { min-height: 48px; padding: 6px 8px; font-size: 0.85rem; }
   .google-account-row > .primary { white-space: normal; }
+  .folder-row.google-account-row > .folder-choice { min-height: 48px; font-size: 0.9rem; }
   .folder-row > input { min-height: 48px; font-size: 0.9rem; }
   .folder-row .sync-icon { width: 48px; min-height: 48px; padding: 0; }
   .folder-row .sync-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
