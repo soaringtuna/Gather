@@ -320,17 +320,19 @@ export function pickDriveFolder(token) {
       settled = true;
       resolve(folder);
     };
-    const view = new pickerApi.DocsView(pickerApi.ViewId.FOLDERS)
+    const view = new pickerApi.DocsView()
       .setIncludeFolders(true)
       .setSelectFolderEnabled(true)
-      .setMimeTypes("application/vnd.google-apps.folder")
+      .setParent("root")
       .setMode(pickerApi.DocsViewMode.LIST);
+    const width = Math.min(1051, Math.max(320, window.innerWidth - 24));
+    const height = Math.min(650, Math.max(360, window.innerHeight - 24));
     const picker = new pickerApi.PickerBuilder()
       .setAppId(APP_ID)
       .setOAuthToken(token)
       .setDeveloperKey(API_KEY)
-      .setOrigin(`${location.protocol}//${location.host}`)
       .setTitle("Select a folder")
+      .setSize(width, height)
       .addView(view)
       .setCallback((data) => {
         if (data?.action === pickerApi.Action.PICKED) {

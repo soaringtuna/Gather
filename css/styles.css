@@ -1277,10 +1277,9 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
 .curriculum-progress::-webkit-progress-value { background: #121417; border-radius: 99px; }
 .curriculum-progress::-moz-progress-bar { background: #121417; border-radius: 99px; }
 #modal::backdrop { background: rgba(18, 20, 23, 0.4); }
-.picker, .picker * { box-sizing: content-box !important; }
-.picker-dialog-bg { z-index: 100000 !important; pointer-events: none !important; }
-.picker-dialog { z-index: 100001 !important; width: auto !important; max-width: none !important; pointer-events: auto !important; }
-.picker-dialog-frame { box-sizing: content-box !important; min-width: 0 !important; pointer-events: auto !important; }
+.picker-dialog, .picker-dialog * { box-sizing: content-box !important; }
+.picker-dialog-bg { z-index: 100000 !important; }
+.picker-dialog { z-index: 100001 !important; }
 
 @media (max-width: 860px) {
   .shell { grid-template-columns: 1fr; }
