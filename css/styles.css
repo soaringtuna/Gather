@@ -206,6 +206,7 @@ h2 { font-size: 1.05rem; }
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
 }
+#google-panel > summary { background: #facc15; color: #121417; }
 #google-panel > summary::before,
 #backup-panel > summary::before { content: ""; }
 #google-panel > summary::after,
@@ -1109,6 +1110,31 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
 .summary-item .sub { margin: 0; }
 .summary-thumb { align-self: flex-start; width: 120px; height: 90px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .summary-actions { display: flex; justify-content: flex-end; padding: 0 16px 12px; }
+.summary-calendar { padding: 0 16px 12px; }
+.day-calendar-card { display: flex; flex-direction: column; gap: 8px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-head h3 { margin: 0; flex: 1; text-align: center; font-size: 1.05rem; }
+.cal-nav { width: 40px; min-height: 40px; padding: 0; font-size: 1.4rem; line-height: 1; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-week span { text-align: center; font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+.cal-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.cal-day.is-pad { background: transparent; }
+.cal-day.is-today { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (max-width: 480px) {
+  .cal-grid { gap: 3px; }
+  .cal-day { font-size: 0.68rem; border-radius: 6px; }
+}
 .report-root { display: none; }
 .report-page { color: var(--ink); }
 .report-brand { margin: 0 0 8px; font-weight: 700; letter-spacing: 0.08em; }

@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=8";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=3";
+} from "./model.js?v=9";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=4";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -40,6 +40,7 @@ let ui = {
   stick: { kind: "observation", expectationId: null, record: "assessment" },
   capture: null,
   search: "",
+  calendarMonth: "",
   codeQuery: "",
   draftCode: "",
   studentLineIds: {},
@@ -3146,6 +3147,7 @@ function renderRoster(course) {
             <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}</p>
           </div>
         </a>
+        <div class="summary-calendar">${levelCalendar(summary.entries, studentName(student))}</div>
         <div class="summary-actions noprint">
           <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">${esc(t("Export Individual PDF Report"))}</button>
         </div>
@@ -3156,6 +3158,10 @@ function renderRoster(course) {
     <button type="button" class="primary full-button noprint" data-action="export-class-pdf">${esc(t("Export All Student Reports"))}</button>
     <button type="button" class="primary full-button noprint" data-action="export-class-excel">${esc(t("Download for Excel"))}</button>
     <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="${esc(t("Find A Student"))}" aria-label="${esc(t("Find A Student"))}" /></label>
+    <section class="card day-calendar-card">
+      ${calendarControls()}
+      <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
+    </section>
     <div class="summary-list">${rows || `<p>${esc(t("No students match."))}</p>`}</div>
     <p class="sub">${esc(t("The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark."))}</p>
     <button type="button" class="danger full-button noprint" data-action="clear-class-entries">${esc(t("Erase All Entries"))}</button>
@@ -3250,6 +3256,96 @@ function scatterDates(placed, stamps, min, span) {
       return `<span style="--x:${x.toFixed(4)}; --shift:${shift}">${esc(shortMonthDay(item.date))}</span>`;
     })
     .join("");
+}
+
+const LEVEL_RGB = {
+  4: [15, 122, 75],
+  3: [29, 78, 216],
+  2: [180, 83, 9],
+  1: [194, 65, 12],
+  0: [185, 28, 28],
+};
+
+function calendarMonthKey() {
+  return /^\d{4}-\d{2}$/.test(ui.calendarMonth || "") ? ui.calendarMonth : todayISO().slice(0, 7);
+}
+
+function shiftMonth(key, delta) {
+  const [year, month] = key.split("-").map(Number);
+  const date = new Date(year, month - 1 + delta, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function averageEntryColor(entries) {
+  const levels = entries.map((entry) => Number(entry.level)).filter((level) => LEVEL_RGB[level]);
+  if (!levels.length) return null;
+  const total = levels.reduce((sum, level) => {
+    const color = LEVEL_RGB[level];
+    return [sum[0] + color[0], sum[1] + color[1], sum[2] + color[2]];
+  }, [0, 0, 0]);
+  const rgb = total.map((channel) => Math.round(channel / levels.length));
+  const linear = rgb.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  return {
+    background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,
+    color: luminance > 0.45 ? "#121417" : "#ffffff",
+    count: levels.length,
+    average: Math.round((levels.reduce((sum, level) => sum + level, 0) / levels.length) * 10) / 10,
+  };
+}
+
+function monthTitle(year, monthIndex) {
+  return new Intl.DateTimeFormat(getLang() === "fr" ? "fr-CA" : "en-CA", { month: "long", year: "numeric" }).format(new Date(year, monthIndex - 1, 1));
+}
+
+function weekdayHeads() {
+  const locale = getLang() === "fr" ? "fr-CA" : "en-CA";
+  return Array.from({ length: 7 }, (_, index) => {
+    const label = new Intl.DateTimeFormat(locale, { weekday: "narrow" }).format(new Date(2026, 0, 5 + index));
+    return `<span>${esc(label)}</span>`;
+  }).join("");
+}
+
+function calendarControls() {
+  const month = calendarMonthKey();
+  const [year, monthIndex] = month.split("-").map(Number);
+  return `<div class="cal-head">
+    <button type="button" class="ghost cal-nav" data-action="calendar-shift" data-shift="-1" aria-label="${esc(t("Previous month"))}">‹</button>
+    <h3>${esc(monthTitle(year, monthIndex))}</h3>
+    <button type="button" class="ghost cal-nav" data-action="calendar-shift" data-shift="1" aria-label="${esc(t("Next month"))}">›</button>
+  </div>`;
+}
+
+function levelCalendar(entries, studentLabel) {
+  const month = calendarMonthKey();
+  const [year, monthIndex] = month.split("-").map(Number);
+  const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, monthIndex, 0).getDate();
+  const byDay = new Map();
+  for (const entry of entries) {
+    if (!String(entry.date || "").startsWith(`${month}-`)) continue;
+    if (!LEVEL_RGB[Number(entry.level)]) continue;
+    if (!byDay.has(entry.date)) byDay.set(entry.date, []);
+    byDay.get(entry.date).push(entry);
+  }
+  const today = todayISO();
+  const cells = Array.from({ length: startOffset }, () => `<span class="cal-day is-pad" aria-hidden="true"></span>`);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const iso = `${month}-${String(day).padStart(2, "0")}`;
+    const tone = averageEntryColor(byDay.get(iso) || []);
+    const label = tone
+      ? t("{date}, average level {level} from {count}", { date: formatDate(iso), level: tone.average.toFixed(1), count: t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) })
+      : t("{date}, no entries", { date: formatDate(iso) });
+    const style = tone ? ` style="background:${tone.background};color:${tone.color}"` : "";
+    cells.push(`<span class="cal-day${iso === today ? " is-today" : ""}"${style} title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
+  }
+  return `<div class="day-calendar" role="group" aria-label="${esc(t("Daily levels for {name}", { name: studentLabel }))}">
+    <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
+    <div class="cal-grid">${cells.join("")}</div>
+  </div>`;
 }
 
 function entryDay(iso) {
@@ -3401,6 +3497,11 @@ function renderStudent(course, student) {
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
+    <section class="card day-calendar-card">
+      ${calendarControls()}
+      <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
+      ${levelCalendar(summary.entries, studentName(student))}
+    </section>
     ${evidenceSection({
       title: "Curriculum Expectations",
       entries: curriculumEntries,
@@ -4225,6 +4326,11 @@ async function onClick(event) {
   if (action === "export-student-pdf" && course) {
     const student = studentById(course, target.dataset.student);
     if (student) exportReports(course, [student]);
+    return;
+  }
+  if (action === "calendar-shift") {
+    ui.calendarMonth = shiftMonth(calendarMonthKey(), Number(target.dataset.shift) || 0);
+    render();
     return;
   }
   if (action === "export-class-pdf" && course) return exportReports(course, sortedStudents(course));

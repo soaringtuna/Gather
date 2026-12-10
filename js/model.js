@@ -1,4 +1,4 @@
-import { getLang } from "./i18n.js?v=3";
+import { getLang } from "./i18n.js?v=4";
 
 export const LEVELS = [
   { id: "4", name: "Level 4", short: "4", min: 80, max: 100, midpoint: 90, band: "80–100%" },
