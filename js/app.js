@@ -129,7 +129,7 @@ const GUIDE_STEPS = [
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After you are signed in, Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive. You can also press the folder button and choose a different folder.", page: "setup", fold: "google", target: "#google-folder-name" },
+  { title: "Choose a Drive folder", body: "After you are signed in, Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
@@ -1790,8 +1790,8 @@ function pageSwitch(course, route) {
       return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-label="${label}" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}><span class="tab-icon">${tabIcon(page)}</span><span class="tab-label">${label}</span></a>`;
     })
     .join("");
-  const hint = active[0] === "class" && course
-    ? `<p class="page-hint">${ui.entryMode === "multi" ? "Choose an expectation, then the students for this entry." : "Choose an expectation, tap a student tile."}</p>`
+  const hint = active[0] === "class" && course && ui.entryMode === "multi"
+    ? `<p class="page-hint">Choose an expectation, then the students for this entry.</p>`
     : "";
   return `<nav class="tabs" aria-label="Course"><div class="page-tabs" role="tablist">${items}</div>${hint}</nav>`;
 }
@@ -2308,10 +2308,12 @@ function renderNewCourse() {
   const catalogue = findOntarioCourse(selected);
   return `<form class="card form-grid" data-action="create-course">
     ${courseCodeFields(selected)}
-    <label class="field">Course Title<input name="name" type="text" required value="${esc(catalogue?.title || "")}" placeholder="English" /></label>
-    <label class="field">Grade<select name="grade">${gradeOptions(catalogue?.grade ?? 10)}</select></label>
-    <label class="field">Semester<input name="semester" type="text" value="Semester 1, 2026–27" /></label>
-    ${periodField("")}
+    <label class="field span-2">Course Title<input name="name" type="text" required value="${esc(catalogue?.title || "")}" placeholder="English" /></label>
+    <div class="class-meta span-2">
+      <label class="field">Grade<select name="grade">${gradeOptions(catalogue?.grade ?? 10)}</select></label>
+      <label class="field">Semester<input name="semester" type="text" value="Semester 1, 2026–27" /></label>
+      ${periodField("")}
+    </div>
     <div class="span-2 form-actions"><a class="ghost" href="${esc(newClassCancelHref())}">Cancel</a><button class="primary" type="submit">Create Class</button></div>
   </form>`;
 }
@@ -2381,9 +2383,16 @@ function seatLayout(course) {
   return { columns, rows, cells };
 }
 
+function entryModeIcon(mode) {
+  if (mode === "multi") {
+    return `<svg viewBox="0 0 36 24" aria-hidden="true"><g fill="currentColor"><circle cx="7" cy="7.2" r="3"/><path d="M1.8 21c.2-3.1 2.4-5.2 5.2-5.2s5 2.1 5.2 5.2z"/><circle cx="29" cy="7.2" r="3"/><path d="M23.8 21c.2-3.1 2.4-5.2 5.2-5.2s5 2.1 5.2 5.2z"/><circle cx="18" cy="6.2" r="3.5"/><path d="M11.2 21.4c.3-3.7 3.1-6.2 6.8-6.2s6.5 2.5 6.8 6.2z"/></g></svg>`;
+  }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>`;
+}
+
 function entryModeTabs(mode) {
   const tabs = [["single", "Single"], ["multi", "Multiple"]];
-  return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${label}</button>`).join("")}</div>`;
+  return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${entryModeIcon(id)}<span>${label}</span></button>`).join("")}</div>`;
 }
 
 function expectKind(course) {
@@ -3348,10 +3357,12 @@ function renderSetup(course) {
   const tabs = SETUP_TABS.map(([id, label]) => `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" data-action="setup-tab" data-tab="${id}">${label}</button>`).join("");
   const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
-      <label class="field">Course Title<input name="name" type="text" value="${esc(course.name)}" required /></label>
-      <label class="field">Grade<select name="grade">${gradeOptions(codeGrade)}</select></label>
-      <label class="field">Semester<input name="semester" type="text" value="${esc(course.semesterLabel)}" /></label>
-      ${periodField(course.period)}
+      <label class="field span-2">Course Title<input name="name" type="text" value="${esc(course.name)}" required /></label>
+      <div class="class-meta span-2">
+        <label class="field">Grade<select name="grade">${gradeOptions(codeGrade)}</select></label>
+        <label class="field">Semester<input name="semester" type="text" value="${esc(course.semesterLabel)}" /></label>
+        ${periodField(course.period)}
+      </div>
       <div class="span-2">
         <button class="primary full-button save" type="submit">Save Course Details</button>
       </div>
@@ -3801,10 +3812,13 @@ function whenGuideClosed() {
 
 function askCreateGatherFolder() {
   modalEl.classList.remove("drive-folder", "photo-view");
-  modalEl.innerHTML = `<form method="dialog"><h2>Create a Gather Folder</h2><p>No Gather folder is available yet. Create a folder named Gather in My Drive for your class files?</p><menu class="stack-menu"><button class="primary" value="create" type="submit">Create Folder</button><button class="ghost" value="cancel" type="submit">Not Now</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>Create a Gather Folder</h2><p>No Gather folder is available yet. Create a folder named Gather in My Drive for your class files?</p><menu class="stack-menu"><button class="primary" value="create" type="submit">Create Folder</button><button class="primary" value="choose" type="submit">Choose Existing</button></menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
-    modalEl.addEventListener("close", () => resolve(modalEl.returnValue === "create"), { once: true });
+    modalEl.addEventListener("close", () => {
+      const value = modalEl.returnValue;
+      resolve(value === "create" || value === "choose" ? value : "");
+    }, { once: true });
   });
 }
 
@@ -3849,8 +3863,12 @@ function offerGatherFolder() {
     }
     await whenGuideClosed();
     if (storedFolder() || modalEl.open) return;
-    const allow = await askCreateGatherFolder();
-    if (!allow) {
+    const choice = await askCreateGatherFolder();
+    if (choice === "choose") {
+      await chooseDriveFolder(document.getElementById("google-folder-name"));
+      return;
+    }
+    if (choice !== "create") {
       sessionStorage.setItem("class-record-gather-folder-declined", "1");
       return;
     }
