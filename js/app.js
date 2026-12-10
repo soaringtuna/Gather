@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=9";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=4";
+} from "./model.js?v=10";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=5";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -88,6 +88,8 @@ let paintedHash = "";
 let scrollEntryDetails = false;
 let scrollStudentEntries = "";
 let scrollSetupFold = "";
+let focusStudentList = false;
+let focusEntryId = "";
 
 function esc(value) {
   return String(value ?? "")
@@ -1483,7 +1485,7 @@ function render() {
   if (activeId && active?.tagName !== "SELECT") {
     const next = document.getElementById(activeId);
     if (next) {
-      next.focus();
+      next.focus({ preventScroll: true });
       if (typeof selectionStart === "number" && next.setSelectionRange) {
         try {
           next.setSelectionRange(selectionStart, selectionEnd);
@@ -1561,10 +1563,28 @@ function paint(route, course) {
     if (alignFold) {
       scrollSetupFold = "";
       scrollFoldBelowBar(alignFold);
+      if (focusStudentList && alignFold === "students") {
+        focusStudentList = false;
+        const field = document.getElementById("student-list");
+        if (field) {
+          field.focus();
+          const end = field.value.length;
+          try { field.setSelectionRange(end, end); } catch { /* not a text field */ }
+        }
+      }
     }
     if (alignStudentEntries) {
       scrollStudentEntries = "";
       scrollStudentEntriesBelowBar(alignStudentEntries);
+      const entryId = focusEntryId;
+      focusEntryId = "";
+      if (entryId) {
+        const card = document.querySelector(`[data-entry-card="${CSS.escape(entryId)}"]`);
+        if (card) {
+          card.classList.add("is-focus");
+          scrollOpenedPanel(card);
+        }
+      }
     }
     ensureTimerLoop();
   });
@@ -2476,9 +2496,10 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
     picking ? t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }) : "",
     course.seatLocked ? "" : t("Drag tiles to rearrange them."),
   ].filter(Boolean).join(" ");
+  const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
   const tileBlock = course.students.length
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div>${seatNote ? `<p class="sub seat-note">${seatNote}</p>` : ""}`
-    : `<p>${esc(t("Add your student to the list in Setup."))}</p>`;
+    : addStudents;
   const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">${esc(t("Select All"))}</button><button type="button" class="ghost" data-action="multi-clear">${esc(t("Clear"))}</button>` : "";
   const tapNote = `<p class="tap-note">${esc(t(picking ? "Tap a tile to include that student." : "Tap a tile to add entry."))}</p>`;
   const seatControls = `<div class="row seats-row">
@@ -2505,7 +2526,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
                 return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
               }).join("")}</div>`
             : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`
-          : `<p>${esc(t("Add your student to the list in Setup."))}</p>`)
+          : addStudents)
         : `${tapNote}${tileBlock}${seatControls}`}
     </section>`;
 }
@@ -2680,7 +2701,7 @@ function entryCard(course, entry) {
   const level = levelById(entry.level);
   const recordLabel = evidenceRecord(course, entry) === "behaviour" ? t("Behaviour") : evidenceRecord(course, entry) === "skill" ? t("Learning Skill") : t("Curriculum");
   const kindLabel = `${t(kindById(entry.kind).label)} · ${recordLabel}`;
-  return `<article class="entry">
+  return `<article class="entry" data-entry-card="${esc(entry.id)}">
     <header>
       <strong>${esc(student ? studentName(student) : t("Student"))} · ${esc(kindLabel)}</strong>
       <span class="mini lv-${esc(entry.level)}">${esc(level ? t(level.name) : t("Level"))} · ${esc(entry.percent)}%</span>
@@ -2787,6 +2808,14 @@ function renderCapture(course, student) {
   const saveLabel = entrySaveLabel(course, capture);
   const expectationOptions = expectationMenu(course, behaviourEntry || skillEntry ? "" : capture.expectationId);
   const userWritten = isUserExpectation(selected);
+  const expectKindId = behaviourEntry ? "behaviour" : skillEntry ? "skill" : "curriculum";
+  const expectTypes = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
+  const expectMenus = {
+    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions.html}${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}`,
+    skill: `<option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>${skillChoices(course, skillSelected ? capture.expectationId : "")}`,
+    behaviour: `<option value="">${esc(t("Choose A Behaviour Expectation"))}</option>${behaviourChoices(course, behaviourSelected ? capture.expectationId : "")}`,
+  };
+  const expectLabels = { curriculum: "Curriculum Expectation", skill: "Learning Skill Expectation", behaviour: "Behaviour Expectation" };
   const chosenLevel = capture.touched ? levelById(capture.level) : null;
   const entryPercent = chosenLevel
     ? Math.min(chosenLevel.max, Math.max(chosenLevel.min, Math.round(Number(capture.percent))))
@@ -2804,31 +2833,17 @@ function renderCapture(course, student) {
       </div>
     </section>
     <section class="capture-expectations">
-      <label class="field">${esc(t("Assessment Expectation"))}
-        <select id="expectation-select" aria-label="${esc(t("Assessment Expectation"))}">
-          <option value="">${esc(t("Choose a Curriculum Expectation"))}</option>
-          ${expectationOptions.html}
-          ${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}
-        </select>
-      </label>
-      ${!behaviourEntry && !skillEntry && capture.expectationId === "custom"
+      <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${expectTypes.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="capture-expect-kind" data-kind="${id}" aria-pressed="${expectKindId === id ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>
+      <label class="field"><select id="capture-expectation" aria-label="${esc(t(expectLabels[expectKindId]))}">${expectMenus[expectKindId]}</select></label>
+      ${expectKindId === "curriculum" && capture.expectationId === "custom"
         ? customExpectationFields({ text: capture.customText, saveCustom: capture.saveCustom, textId: "custom-expectation", checkId: "save-custom" })
-        : userWritten
-          ? `<label class="field">Custom Expectation<textarea id="custom-expectation" maxlength="400">${esc(capture.customText || selected.detail || selected.label)}</textarea></label>`
+        : expectKindId === "curriculum" && userWritten
+          ? `<label class="field">${esc(t("Custom Expectation"))}<textarea id="custom-expectation" maxlength="400">${esc(capture.customText || selected.detail || selected.label)}</textarea></label>`
           : ""}
-      <label class="field">${esc(t("Learning Skill Expectation"))}
-        <select id="skill-select" aria-label="${esc(t("Learning Skill Expectation"))}">
-          <option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>
-          ${skillChoices(course, skillSelected ? capture.expectationId : "")}
-        </select>
-      </label>
-      <label class="field">${esc(t("Behaviour Expectation"))}
-        <select id="behaviour-select" aria-label="${esc(t("Behaviour Expectation"))}">
-          <option value="">${esc(t("Choose A Behaviour Expectation"))}</option>
-          ${behaviourChoices(course, behaviourSelected ? capture.expectationId : "")}
-        </select>
-      </label>
-      ${behaviourSelected ? `<p class="chosen">${esc(expectationDescription(behaviourSelected.detail) || behaviourSelected.label)}</p>` : ""}
+      ${expectKindId === "curriculum" ? `<div class="doc-note">
+        <p class="doc-title">${esc(t("Active Curriculum Document"))}</p>
+        <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : esc(t("This course code does not have a curriculum list loaded yet. Add expectations in Setup."))}</p>
+      </div>` : ""}
       <div class="evidence-actions">
         <button type="button" class="primary" data-action="add-note">${esc(t("Add Note"))}</button>
         <button type="button" class="primary" data-action="add-photo">${esc(t("Add Photo"))}</button>
@@ -3110,12 +3125,12 @@ function exportReports(course, students) {
     frame.id = "print-frame";
     frame.title = "Report";
     frame.setAttribute("aria-hidden", "true");
-    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:816px;height:1056px;border:0;";
     document.body.appendChild(frame);
   }
+  frame.style.cssText = "position:fixed;left:0;top:0;width:816px;height:1056px;border:0;z-index:-1;background:#fff;";
   const doc = frame.contentDocument;
   doc.open();
-  doc.write(`<!DOCTYPE html><html lang="en-CA"><head><meta charset="utf-8"><title>${esc(name)}</title><style>${reportStylesheetText()}</style></head><body class="is-report-print"><div class="report-root">${pages}</div></body></html>`);
+  doc.write(`<!DOCTYPE html><html lang="${getLang() === "fr" ? "fr-CA" : "en-CA"}"><head><meta charset="utf-8"><title>${esc(name)}</title><style>${reportStylesheetText()}</style></head><body class="is-report-print"><div class="report-root">${pages}</div></body></html>`);
   doc.close();
   const win = frame.contentWindow;
   const clearFrame = () => {
@@ -3147,7 +3162,7 @@ function renderRoster(course) {
             <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}</p>
           </div>
         </a>
-        <div class="summary-calendar">${levelCalendar(summary.entries, studentName(student))}</div>
+        <div class="summary-calendar">${levelCalendar(summary.entries, studentName(student), student.id)}</div>
         <div class="summary-actions noprint">
           <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">${esc(t("Export Individual PDF Report"))}</button>
         </div>
@@ -3158,10 +3173,6 @@ function renderRoster(course) {
     <button type="button" class="primary full-button noprint" data-action="export-class-pdf">${esc(t("Export All Student Reports"))}</button>
     <button type="button" class="primary full-button noprint" data-action="export-class-excel">${esc(t("Download for Excel"))}</button>
     <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="${esc(t("Find A Student"))}" aria-label="${esc(t("Find A Student"))}" /></label>
-    <section class="card day-calendar-card">
-      ${calendarControls()}
-      <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
-    </section>
     <div class="summary-list">${rows || `<p>${esc(t("No students match."))}</p>`}</div>
     <p class="sub">${esc(t("The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark."))}</p>
     <button type="button" class="danger full-button noprint" data-action="clear-class-entries">${esc(t("Erase All Entries"))}</button>
@@ -3258,12 +3269,12 @@ function scatterDates(placed, stamps, min, span) {
     .join("");
 }
 
-const LEVEL_RGB = {
-  4: [15, 122, 75],
-  3: [29, 78, 216],
-  2: [180, 83, 9],
-  1: [194, 65, 12],
-  0: [185, 28, 28],
+const LEVEL_TONE = {
+  4: { rgb: [15, 122, 75], color: "#ffffff" },
+  3: { rgb: [58, 146, 107], color: "#121417" },
+  2: { rgb: [250, 204, 21], color: "#121417" },
+  1: { rgb: [251, 146, 60], color: "#121417" },
+  0: { rgb: [185, 28, 28], color: "#ffffff" },
 };
 
 function calendarMonthKey() {
@@ -3277,21 +3288,24 @@ function shiftMonth(key, delta) {
 }
 
 function averageEntryColor(entries) {
-  const levels = entries.map((entry) => Number(entry.level)).filter((level) => LEVEL_RGB[level]);
+  const levels = entries.map((entry) => Number(entry.level)).filter((level) => LEVEL_TONE[level]);
   if (!levels.length) return null;
-  const total = levels.reduce((sum, level) => {
-    const color = LEVEL_RGB[level];
-    return [sum[0] + color[0], sum[1] + color[1], sum[2] + color[2]];
-  }, [0, 0, 0]);
-  const rgb = total.map((channel) => Math.round(channel / levels.length));
-  const linear = rgb.map((channel) => {
-    const value = channel / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  const tones = levels.map((level) => LEVEL_TONE[level]);
+  const total = tones.reduce((sum, tone) => [sum[0] + tone.rgb[0], sum[1] + tone.rgb[1], sum[2] + tone.rgb[2]], [0, 0, 0]);
+  const rgb = total.map((channel) => Math.round(channel / tones.length));
+  const sameText = tones.every((tone) => tone.color === tones[0].color);
+  let color = tones[0].color;
+  if (!sameText) {
+    const linear = rgb.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+    color = luminance > 0.45 ? "#121417" : "#ffffff";
+  }
   return {
     background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,
-    color: luminance > 0.45 ? "#121417" : "#ffffff",
+    color,
     count: levels.length,
     average: Math.round((levels.reduce((sum, level) => sum + level, 0) / levels.length) * 10) / 10,
   };
@@ -3319,7 +3333,7 @@ function calendarControls() {
   </div>`;
 }
 
-function levelCalendar(entries, studentLabel) {
+function levelCalendar(entries, studentLabel, studentId) {
   const month = calendarMonthKey();
   const [year, monthIndex] = month.split("-").map(Number);
   const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
@@ -3327,7 +3341,7 @@ function levelCalendar(entries, studentLabel) {
   const byDay = new Map();
   for (const entry of entries) {
     if (!String(entry.date || "").startsWith(`${month}-`)) continue;
-    if (!LEVEL_RGB[Number(entry.level)]) continue;
+    if (!LEVEL_TONE[Number(entry.level)]) continue;
     if (!byDay.has(entry.date)) byDay.set(entry.date, []);
     byDay.get(entry.date).push(entry);
   }
@@ -3339,13 +3353,61 @@ function levelCalendar(entries, studentLabel) {
     const label = tone
       ? t("{date}, average level {level} from {count}", { date: formatDate(iso), level: tone.average.toFixed(1), count: t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) })
       : t("{date}, no entries", { date: formatDate(iso) });
-    const style = tone ? ` style="background:${tone.background};color:${tone.color}"` : "";
-    cells.push(`<span class="cal-day${iso === today ? " is-today" : ""}"${style} title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
+    const todayClass = iso === today ? " is-today" : "";
+    if (!tone) {
+      cells.push(`<span class="cal-day${todayClass}" title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
+    } else {
+      cells.push(`<button type="button" class="cal-day${todayClass}" style="background:${tone.background};color:${tone.color}" data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}</button>`);
+    }
   }
   return `<div class="day-calendar" role="group" aria-label="${esc(t("Daily levels for {name}", { name: studentLabel }))}">
+    ${calendarControls()}
     <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
     <div class="cal-grid">${cells.join("")}</div>
   </div>`;
+}
+
+function showDayEntries(course, student, entries) {
+  const cards = entries.map((entry) => {
+    const level = levelById(entry.level);
+    const tone = LEVEL_TONE[Number(entry.level)];
+    const chip = tone ? ` style="background:rgb(${tone.rgb.join(", ")});color:${tone.color}"` : "";
+    const record = evidenceRecord(course, entry);
+    const recordLabel = record === "behaviour" ? t("Behaviour") : record === "skill" ? t("Learning Skill") : t("Curriculum");
+    const kindLabel = `${t(kindById(entry.kind).label)} · ${recordLabel}`;
+    const photo = photoSrc(entry.photo);
+    return `<article class="entry day-entry">
+      <header>
+        <strong>${esc(kindLabel)}</strong>
+        <span class="mini"${chip}>${esc(level ? t(level.name) : t("Level"))} · ${esc(entry.percent)}%</span>
+      </header>
+      <div>${esc(t(entry.expectationLabel || "Expectation"))}</div>
+      ${entry.note ? `<p class="note">${esc(entry.note)}</p>` : ""}
+      ${photo ? `<img class="entry-photo" alt="${esc(t("Photo For This Entry"))}" src="${esc(photo)}" />` : ""}
+      ${audioSrc(entry.audio) ? `<p class="sub">${esc(t("Voice note attached."))}</p>` : ""}
+      <button class="primary" value="open:${esc(entry.id)}" type="submit">${esc(t("Open Entry"))}</button>
+    </article>`;
+  }).join("");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
+  modalEl.classList.add("day-entries");
+  modalEl.innerHTML = `<form method="dialog">
+    <h2>${esc(studentName(student))}</h2>
+    <p class="sub">${esc(formatDate(entries[0]?.date || ""))}</p>
+    ${cards}
+    <menu><button class="ghost" value="close" type="submit">${esc(t("Close"))}</button></menu>
+  </form>`;
+  modalEl.addEventListener("close", () => {
+    modalEl.classList.remove("day-entries");
+    const value = modalEl.returnValue || "";
+    if (!value.startsWith("open:")) return;
+    focusEntryId = value.slice(5);
+    ui.entriesOpen[student.id] = true;
+    scrollStudentEntries = student.id;
+    const next = studentHref(course.id, student.id);
+    if ((location.hash || "#/") !== next) location.hash = next;
+    else render();
+  }, { once: true });
+  if (!modalEl.open) modalEl.showModal();
 }
 
 function entryDay(iso) {
@@ -3498,9 +3560,8 @@ function renderStudent(course, student) {
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
     <section class="card day-calendar-card">
-      ${calendarControls()}
       <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
-      ${levelCalendar(summary.entries, studentName(student))}
+      ${levelCalendar(summary.entries, studentName(student), student.id)}
     </section>
     ${evidenceSection({
       title: "Curriculum Expectations",
@@ -3572,7 +3633,7 @@ function setupFold(id, title, body, extra = "stack") {
 }
 
 function googleSignedIn() {
-  return Boolean(googleEmail(googleAccountEmail()) || storedGoogleToken()?.token);
+  return Boolean(storedGoogleToken()?.token);
 }
 
 function signInLabel() {
@@ -4311,15 +4372,30 @@ async function onClick(event) {
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
   if (action === "google-sign-in") {
     if (googleSignedIn()) return;
+    rememberScroll();
     const signedInCourse = course || courseById(db.lastCourseId) || db.courses[0];
     place(signedInCourse ? hrefFor(signedInCourse.id, "setup") : "#/setup");
     ui.setupOpen = { google: true };
-    beginGoogleSignIn().catch((error) => showToast(error.message || "Google sign-in did not finish."));
+    beginGoogleSignIn().catch((error) => {
+      sessionStorage.removeItem("class-record-scroll");
+      showToast(error.message || "Google sign-in did not finish.");
+    });
     return;
   }
-  if (action === "choose-drive-folder") return chooseDriveFolder(target);
+  if (action === "choose-drive-folder") {
+    const y = window.scrollY;
+    rememberScroll();
+    chooseDriveFolder(target).finally(() => {
+      if (sessionStorage.getItem("class-record-google-pending")) return;
+      sessionStorage.removeItem("class-record-scroll");
+      window.scrollTo(0, y);
+    });
+    return;
+  }
   if (action === "google-sign-out") {
+    const y = window.scrollY;
     logOutGoogle();
+    requestAnimationFrame(() => window.scrollTo(0, y));
     return;
   }
   if (action === "import") return importEl.click();
@@ -4331,6 +4407,24 @@ async function onClick(event) {
   if (action === "calendar-shift") {
     ui.calendarMonth = shiftMonth(calendarMonthKey(), Number(target.dataset.shift) || 0);
     render();
+    return;
+  }
+  if (action === "calendar-day" && course) {
+    const student = studentById(course, target.dataset.student);
+    const date = target.dataset.date || "";
+    if (!student || !date) return;
+    const entries = summarizeStudent(course, student).entries.filter((entry) => entry.date === date && LEVEL_TONE[Number(entry.level)]);
+    if (entries.length) showDayEntries(course, student, entries);
+    return;
+  }
+  if (action === "add-students" && course) {
+    ui.setupTab = "students";
+    for (const [tab] of SETUP_TABS) delete ui.setupOpen[tab];
+    scrollSetupFold = "students";
+    focusStudentList = true;
+    const next = hrefFor(course.id, "setup");
+    if ((location.hash || "#/") !== next) location.hash = next;
+    else render();
     return;
   }
   if (action === "export-class-pdf" && course) return exportReports(course, sortedStudents(course));
@@ -4418,6 +4512,17 @@ async function onClick(event) {
       persist();
       render();
     }
+    return;
+  }
+  if (action === "capture-expect-kind" && ui.capture) {
+    const kind = target.dataset.kind === "skill" || target.dataset.kind === "behaviour" ? target.dataset.kind : "curriculum";
+    const record = kind === "behaviour" ? "behaviour" : kind === "skill" ? "skill" : "assessment";
+    if (ui.capture.record !== record) {
+      ui.capture.record = record;
+      ui.capture.expectationId = null;
+      ui.capture.customText = "";
+    }
+    render();
     return;
   }
   if (action === "expect-kind" && course) {
@@ -5219,6 +5324,27 @@ function onChange(event) {
     render();
     return;
   }
+  if (target.id === "capture-expectation" && ui.capture) {
+    const kind = ui.capture.record === "behaviour" ? "behaviour" : ui.capture.record === "skill" ? "skill" : "curriculum";
+    if (!target.value) {
+      ui.capture.expectationId = null;
+    } else if (kind === "behaviour") {
+      ui.capture.record = "behaviour";
+      ui.capture.expectationId = target.value;
+      ui.capture.customText = "";
+    } else if (kind === "skill") {
+      ui.capture.record = "skill";
+      ui.capture.expectationId = target.value;
+      ui.capture.customText = "";
+    } else {
+      ui.capture.record = "assessment";
+      ui.capture.expectationId = target.value;
+      const found = knownExpectation(course, target.value);
+      if (isUserExpectation(found)) ui.capture.customText = found.detail || found.label;
+    }
+    render();
+    return;
+  }
   if (target.id === "expectation-select" && ui.capture) {
     if (target.value) {
       ui.capture.record = "assessment";
@@ -5740,6 +5866,7 @@ function onSetupFold(event) {
   fold.parentElement?.querySelectorAll(".setup-fold").forEach((other) => {
     if (other !== fold) other.open = false;
   });
+  if (fold.dataset.fold === "google") return;
   scrollOpenedPanel(fold);
 }
 
@@ -5774,13 +5901,25 @@ function googleAuthReturning() {
   return Boolean(sessionStorage.getItem("class-record-google-pending") || sessionStorage.getItem("class-record-google-error"));
 }
 
+function rememberScroll() {
+  sessionStorage.setItem("class-record-scroll", String(window.scrollY));
+}
+
+function restoreRememberedScroll() {
+  const saved = sessionStorage.getItem("class-record-scroll");
+  sessionStorage.removeItem("class-record-scroll");
+  const y = Number(saved);
+  if (!Number.isFinite(y)) return;
+  requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
 function showGoogleSetupAfterSignIn() {
   ui.setupOpen = { google: true };
   const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
   const hash = course ? hrefFor(course.id, "setup") : "#/setup";
   if ((location.hash || "#/").split("?")[0] !== hash) location.hash = hash;
   else render();
-  requestAnimationFrame(() => scrollFoldBelowBar("google"));
+  restoreRememberedScroll();
 }
 
 function start() {

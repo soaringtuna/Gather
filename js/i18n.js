@@ -119,6 +119,8 @@ const FR = {
   "Student": "Élève",
   "Choose A Student": "Choisir un élève",
   "Add your student to the list in Setup.": "Ajoutez vos élèves à la liste dans Configuration.",
+  "Add Students": "Ajouter des élèves",
+  "Open Entry": "Ouvrir l'entrée",
   "Tap a tile to include that student.": "Touchez une tuile pour inclure cet élève.",
   "Tap a tile to add entry.": "Touchez une tuile pour ajouter une entrée.",
   "Drag tiles to rearrange them.": "Glissez les tuiles pour les réorganiser.",

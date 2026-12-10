@@ -418,11 +418,14 @@ h2 { font-size: 1.05rem; }
 .shell.is-new textarea { background: white; color: var(--ink); }
 .shell.is-new .ghost { color: white; border-color: rgba(255, 255, 255, 0.75); background: transparent; }
 .shell.is-capture { background: #213faf; }
+.shell.is-capture .main { padding-left: 16px; padding-right: 16px; }
 .shell.is-capture .main { background: #213faf; color: white; }
 .shell.is-capture .capture,
 .shell.is-capture .card { background: #213faf; color: white; }
 .shell.is-capture .capture h1,
 .shell.is-capture .capture label,
+.shell.is-capture .capture .doc-title,
+.shell.is-capture .capture .doc-note .sub,
 .shell.is-capture .capture .back,
 .shell.is-capture .capture .readout,
 .shell.is-capture .percent-now,
@@ -964,7 +967,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .lv-1 { background: var(--level-1); }
 .lv-0 { background: var(--level-0); }
 
-.capture { width: 100%; margin: 0; display: flex; flex-direction: column; gap: 16px; padding-bottom: 12px; }
+.capture { width: 100%; margin: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 12px; box-sizing: border-box; }
 .capture-expectations { display: flex; flex-direction: column; gap: 12px; }
 .capture h1 { font-size: 1.8rem; }
 .dock {
@@ -1122,20 +1125,37 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
   align-items: center;
   justify-content: center;
   aspect-ratio: 1;
+  width: 100%;
   min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: 0;
   border-radius: 8px;
   background: var(--paper-2);
   color: var(--ink);
   font-size: 0.78rem;
   font-weight: 700;
 }
+button.cal-day { cursor: pointer; }
 .cal-day.is-pad { background: transparent; }
 .cal-day.is-today { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (min-width: 481px) {
+  .day-calendar { max-width: 20rem; }
+  .cal-head h3 { font-size: 0.95rem; }
+  .cal-nav { width: 32px; min-height: 32px; font-size: 1.2rem; }
+  .cal-day { font-size: 0.72rem; border-radius: 6px; }
+}
+.add-students { width: 100%; }
+.entry.is-focus { outline: 3px solid var(--ink); outline-offset: 2px; }
+#modal.day-entries { width: min(480px, calc(100vw - 24px)); }
+#modal.day-entries form { max-height: min(80vh, 640px); overflow: auto; }
+#modal .day-entry .primary { width: 100%; }
 @media (max-width: 480px) {
   .cal-grid { gap: 3px; }
   .cal-day { font-size: 0.68rem; border-radius: 6px; }
 }
 .report-root { display: none; }
+body.is-report-print .report-root { display: block; }
 .report-page { color: var(--ink); }
 .report-brand { margin: 0 0 8px; font-weight: 700; letter-spacing: 0.08em; }
 .report-page h1 { font-size: 1.7rem; }
