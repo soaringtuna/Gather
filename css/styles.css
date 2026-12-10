@@ -1200,6 +1200,16 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
   border-radius: 50%;
   background: #3a3f4a;
 }
+.student-tally.behaviour-marks { display: flex; flex-wrap: nowrap; width: auto; gap: 6px; align-items: stretch; }
+.student-tally.behaviour-marks > .behaviour-count,
+.student-tally.behaviour-marks > .signal {
+  flex: 0 0 calc((100% - 24px) / 5);
+  width: calc((100% - 24px) / 5);
+  max-width: 7rem;
+  min-height: 48px;
+  grid-column: auto;
+  grid-row: auto;
+}
 .signal .lamp-red.is-on { background: #e11d48; }
 .signal .lamp-yellow.is-on { background: #facc15; }
 .signal .lamp-green.is-on { background: #22c55e; }

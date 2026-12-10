@@ -1,4 +1,5 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
+import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=23";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
@@ -2625,10 +2626,57 @@ function sampleBanner(course) {
   return `<aside class="banner"><p><strong>Sample class.</strong> The students are fictional. Remove it before you record a real class on this device.</p><button type="button" class="ghost noprint" data-action="delete-course">Remove Sample</button></aside>`;
 }
 
+function evidenceRecord(course, entry) {
+  if (isBehaviourEntry(entry)) return "behaviour";
+  if (entry?.record === "skill" || knownSkill(course, entry?.expectationId)) return "skill";
+  return "curriculum";
+}
+
+function evidenceLevelCounts(entries) {
+  const byLevel = { 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
+  const counts = { conversation: 0, observation: 0 };
+  for (const entry of entries) {
+    if (byLevel[entry.level] != null) byLevel[entry.level] += 1;
+    if (counts[entry.kind] != null) counts[entry.kind] += 1;
+  }
+  return { byLevel, counts };
+}
+
+function expectationGroups(entries) {
+  const grouped = new Map();
+  for (const entry of entries) {
+    const key = entry.expectationId || `custom:${entry.expectationLabel}`;
+    if (!grouped.has(key)) grouped.set(key, { label: entry.expectationLabel || "Expectation", count: 0 });
+    const bucket = grouped.get(key);
+    bucket.count += 1;
+    if (entry.expectationLabel) bucket.label = entry.expectationLabel;
+  }
+  return [...grouped.values()];
+}
+
+function evidenceSection({ title, entries, note, empty, extras = "", marks = "" }) {
+  const { byLevel, counts } = evidenceLevelCounts(entries);
+  const groups = expectationGroups(entries)
+    .map((item) => `<li><strong>${esc(item.label)}</strong> · ${item.count} ${item.count === 1 ? "entry" : "entries"}</li>`)
+    .join("");
+  const tally = marks
+    ? `<div class="tally student-tally behaviour-marks">${marks}</div>`
+    : `<div class="tally student-tally">${levelCountTiles(byLevel, extras)}</div>`;
+  const summary = marks ? "" : `<p>${counts.conversation} conversations and ${counts.observation} observations. ${note}</p>`;
+  return `<section class="card">
+    <h2>${esc(title)}</h2>
+    ${tally}
+    ${summary}
+    ${groups ? `<ul>${groups}</ul>` : `<p class="sub">${esc(empty)}</p>`}
+    ${entries.length ? `<p class="sub">Each point is one entry. The vertical axis is the level, and 0 is below Level 1.</p>${levelScatter(entries)}` : ""}
+  </section>`;
+}
+
 function entryCard(course, entry) {
   const student = studentById(course, entry.studentId);
   const level = levelById(entry.level);
-  const kindLabel = `${kindById(entry.kind).label}${isBehaviourEntry(entry) ? " · Behaviour" : ""}`;
+  const recordLabel = evidenceRecord(course, entry) === "behaviour" ? "Behaviour" : evidenceRecord(course, entry) === "skill" ? "Learning Skill" : "Curriculum";
+  const kindLabel = `${kindById(entry.kind).label} · ${recordLabel}`;
   return `<article class="entry">
     <header>
       <strong>${esc(student ? studentName(student) : "Student")} · ${esc(kindLabel)}</strong>
@@ -2871,14 +2919,15 @@ function studentReportPage(course, student) {
     ? entries.map((entry) => {
       const level = levelById(entry.level);
       const note = [String(entry.note || "").trim(), photoSrc(entry.photo) ? "Photo attached." : "", audioSrc(entry.audio) ? "Voice note attached." : ""].filter(Boolean).join(" ");
-      const kindLabel = `${kindById(entry.kind).label}${isBehaviourEntry(entry) ? " · Behaviour" : ""}`;
+      const recordName = evidenceRecord(course, entry) === "behaviour" ? "Behaviour" : evidenceRecord(course, entry) === "skill" ? "Learning Skill" : "Curriculum";
+      const kindLabel = `${kindById(entry.kind).label} · ${recordName}`;
       return `<tr><td>${esc(formatDate(entry.date))}</td><td>${esc(kindLabel)}</td><td>${esc(entry.expectationLabel || "")}</td><td>${esc(level ? level.name : "")}</td><td>${Number.isFinite(Number(entry.percent)) ? `${esc(entry.percent)}%` : ""}</td><td>${esc(note)}</td></tr>`;
     }).join("")
     : `<tr><td colspan="6">No entries yet.</td></tr>`;
   const checkpointBlock = checkpoints.length
     ? `<h2>Checkpoints</h2><ul class="report-list">${checkpoints.map((item) => `<li><strong>${esc(item.name || "Checkpoint")}</strong>${item.date ? ` · ${esc(formatDate(item.date))}` : ""}${item.average != null && item.average !== "" ? ` · Average ${esc(Number(item.average).toFixed(1))}` : ""}${item.note ? ` · ${esc(item.note)}` : ""}</li>`).join("")}</ul>`
     : "";
-  const countLabel = `${averaged.length} ${averaged.length === 1 ? "assessment entry" : "assessment entries"}${summary.mark?.sinceSnapshot && checkpointForAverage(summary.mark) ? ` since ${checkpointForAverage(summary.mark).name}` : ""}`;
+  const countLabel = `${averaged.length} ${averaged.length === 1 ? "curriculum or learning skill entry" : "curriculum or learning skill entries"}${summary.mark?.sinceSnapshot && checkpointForAverage(summary.mark) ? ` since ${checkpointForAverage(summary.mark).name}` : ""}`;
   const behaviourNote = summary.behaviour.length
     ? ` ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry is" : "entries are"} listed separately and not included in the average.`
     : "";
@@ -2888,14 +2937,19 @@ function studentReportPage(course, student) {
     <p class="report-meta">${esc(classReportLine(course))}</p>
     <h2>Levels</h2>
     <div class="tally">${bars}</div>
-    <p>${average == null ? "No assessment levels recorded yet." : `Average level ${esc(levelSummaryText(average))} from ${countLabel}.`}${behaviourNote} ${summary.counts.conversation} conversations and ${summary.counts.observation} observations.</p>
-    ${reportPerformance(summary.assessment, {
-      title: "Assessment Expectations",
-      empty: "No levels recorded yet.",
-      caption: "The line joins each recorded assessment level, oldest on the left. Each point is one conversation or observation. The vertical axis is the achievement level, and 0 is below Level 1.",
+    <p>${average == null ? "No curriculum or learning skill levels recorded yet." : `Average level ${esc(levelSummaryText(average))} from ${countLabel}.`}${behaviourNote} The average uses curriculum and learning skill entries.</p>
+    ${reportPerformance(summary.entries.filter((entry) => evidenceRecord(course, entry) === "curriculum"), {
+      title: "Curriculum Expectations",
+      empty: "No curriculum entries yet.",
+      caption: "The line joins each recorded curriculum level, oldest on the left. Each point is one conversation or observation. The vertical axis is the achievement level, and 0 is below Level 1.",
+    })}
+    ${reportPerformance(summary.entries.filter((entry) => evidenceRecord(course, entry) === "skill"), {
+      title: "Learning Skill Expectations",
+      empty: "No learning skill entries yet.",
+      caption: "The line joins each recorded learning skill level, oldest on the left. Learning skill entries are listed separately from curriculum expectations.",
     })}
     ${reportPerformance(summary.behaviour, {
-      title: "Behaviour Expectations",
+      title: "Behaviour",
       empty: "No behaviour entries yet.",
       caption: "The line joins each recorded behaviour entry, oldest on the left. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. Behaviour entries are not included in the average or the level counts.",
     })}
@@ -2928,6 +2982,105 @@ function reportStylesheetText() {
     }
   }
   return "";
+}
+
+function numberOrBlank(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : "";
+}
+
+function listRows(items) {
+  const rows = [["Name", "Description"]];
+  for (const item of items || []) rows.push([item.label || "", item.detail && item.detail !== item.label ? item.detail : ""]);
+  return rows;
+}
+
+function excelSheets(course) {
+  const students = sortedStudents(course);
+  const byStudent = new Map(students.map((student) => [student.id, student]));
+  const topics = new Map((course.sessions || []).map((session) => [session.id, session.topic || ""]));
+  const entries = [...(course.entries || [])].sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || "").localeCompare(b.createdAt || ""));
+  const entryRows = [["Date", "Student", "Record", "Evidence", "Expectation", "Level", "Percent", "Topic", "Note", "Photo", "Voice note"]];
+  for (const entry of entries) {
+    const student = byStudent.get(entry.studentId);
+    const level = levelById(entry.level);
+    entryRows.push([
+      entry.date || "",
+      student ? studentName(student) : "Former student",
+      isBehaviourEntry(entry) ? "Behaviour" : "Assessment",
+      kindById(entry.kind).label,
+      entry.expectationLabel || "",
+      level ? level.name : "",
+      numberOrBlank(entry.percent),
+      topics.get(entry.sessionId) || "",
+      entry.note || "",
+      entry.photo ? "Yes" : "",
+      entry.audio ? "Yes" : "",
+    ]);
+  }
+  const checkpointRows = [["Student", "Checkpoint", "Date", "Average percent", "Level", "Entries included", "Note"]];
+  for (const student of students) {
+    const checkpoints = course.marks?.[student.id]?.checkpoints || [];
+    for (const checkpoint of checkpoints) {
+      const level = Number.isFinite(Number(checkpoint.levelValue)) ? levelById(String(Math.round(Number(checkpoint.levelValue)))) : null;
+      checkpointRows.push([
+        studentName(student),
+        checkpoint.name || "",
+        checkpoint.date || "",
+        numberOrBlank(checkpoint.percent),
+        level ? level.name : "",
+        numberOrBlank(checkpoint.count),
+        checkpoint.note || "",
+      ]);
+    }
+  }
+  const markRows = [["Student", "Level", "Percent", "Comment"]];
+  for (const student of students) {
+    const mark = course.marks?.[student.id];
+    const level = levelById(mark?.level);
+    markRows.push([
+      studentName(student),
+      level ? level.name : "",
+      numberOrBlank(mark?.percent),
+      mark?.comment || "",
+    ]);
+  }
+  return [
+    { name: "Course", rows: [
+      ["Field", "Value"],
+      ["Course code", course.code || ""],
+      ["Course title", course.name || ""],
+      ["Grade", numberOrBlank(course.grade)],
+      ["Semester", course.semesterLabel || ""],
+      ["Period", course.period ? `Period ${course.period}` : ""],
+      ["Weekly observation goal", numberOrBlank(course.weeklyTarget)],
+      ["Week starting", course.weekStart || ""],
+    ] },
+    { name: "Students", rows: [["First name", "Last name", "Preferred name", "Seat"], ...students.map((student) => [student.firstName || "", student.lastName || "", student.preferredName || "", Number.isInteger(student.seat) ? student.seat + 1 : ""])] },
+    { name: "Entries", rows: entryRows },
+    { name: "Curriculum", rows: listRows(course.expectations) },
+    { name: "Learning Skills", rows: listRows(course.learningSkills) },
+    { name: "Behaviour Expectations", rows: listRows(course.behaviourExpectations) },
+    { name: "Checkpoints", rows: checkpointRows },
+    { name: "Marks", rows: markRows },
+  ];
+}
+
+function downloadBlob(name, blob) {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function downloadExcel(course) {
+  const name = classCsvName(course).replace(/\.csv$/i, ".xlsx");
+  downloadBlob(name, workbookFile(excelSheets(course)));
+  showToast("Excel file downloaded.");
 }
 
 function exportReports(course, students) {
@@ -2988,6 +3141,7 @@ function renderRoster(course) {
     .join("");
   return `<div class="stack">
     <button type="button" class="primary full-button noprint" data-action="export-class-pdf">Export All Student Reports</button>
+    <button type="button" class="primary full-button noprint" data-action="export-class-excel">Download for Excel</button>
     <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="Find A Student" aria-label="Find A Student" /></label>
     <div class="summary-list">${rows || "<p>No students match.</p>"}</div>
     <p class="sub">The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark.</p>
@@ -3224,12 +3378,8 @@ function renderStudent(course, student) {
   const levelButtons = LEVELS.filter((item) => item.id !== "0")
     .map((item) => `<button type="button" class="level-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="${item.id}" aria-pressed="${chosen.level?.id === item.id}" ${chosen.level ? "" : "disabled"}><b>${item.short}</b><small>${item.band}</small></button>`)
     .join("");
-  const groups = summary.expectations
-    .map((item) => `<li><strong>${esc(item.label)}</strong> · ${item.count} ${item.count === 1 ? "entry" : "entries"}</li>`)
-    .join("");
-  const behaviourGroups = summary.behaviours
-    .map((item) => `<li><strong>${esc(item.label)}</strong> · ${item.count} ${item.count === 1 ? "entry" : "entries"}</li>`)
-    .join("");
+  const curriculumEntries = summary.entries.filter((entry) => evidenceRecord(course, entry) === "curriculum");
+  const skillEntries = summary.entries.filter((entry) => evidenceRecord(course, entry) === "skill");
   return `<div class="stack">
     <div class="student-head">
       <a href="${hrefFor(course.id, "roster")}">← Summary</a>
@@ -3239,29 +3389,31 @@ function renderStudent(course, student) {
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
-    <section class="card">
-      <div class="tally student-tally">${levelCountTiles(summary.byLevel, `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`)}</div>
-      <p>${summary.counts.conversation} conversations and ${summary.counts.observation} observations. These counts include assessment entries only. The behaviour tally counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below.</p>
-      ${groups ? `<ul>${groups}</ul>` : `<p class="sub">No assessment entries yet.</p>`}
-    </section>
-    <section class="card">
-      <h2>Assessment Expectations</h2>
-      <p class="sub">Each point is one conversation or observation. The vertical axis is the achievement level, and 0 is below Level 1.</p>
-      ${summary.assessment.length ? levelScatter(summary.assessment) : `<p class="sub">No assessment entries yet.</p>`}
-    </section>
-    <section class="card">
-      <h2>Behaviour Expectations</h2>
-      <p class="sub">Each point is one behaviour entry. These entries are listed here and in All Entries. They are not included in the average or the level counts.</p>
-      ${summary.behaviour.length ? levelScatter(summary.behaviour) : `<p class="sub">No behaviour entries yet.</p>`}
-      ${behaviourGroups ? `<ul>${behaviourGroups}</ul>` : ""}
-    </section>
+    ${evidenceSection({
+      title: "Curriculum Expectations",
+      entries: curriculumEntries,
+      note: "These entries are for curriculum expectations.",
+      empty: "No curriculum entries yet.",
+    })}
+    ${evidenceSection({
+      title: "Learning Skill Expectations",
+      entries: skillEntries,
+      note: "These entries are for learning skills.",
+      empty: "No learning skill entries yet.",
+    })}
+    ${evidenceSection({
+      title: "Behaviour",
+      entries: summary.behaviour,
+      empty: "No behaviour entries yet.",
+      marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
+    })}
     <section class="panel">
       <h2>Current Average Level</h2>
-      <p class="sub">This is calculated as an average from assessment entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot.</p>
+      <p class="sub">This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot.</p>
       <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> Use only entries since a checkpoint</label>
       ${mark.sinceSnapshot && sinceReady ? `<label class="field">Checkpoint<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="Checkpoint for the average">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(item.name)} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
       <p class="readout" id="level-readout">${average == null ? "No levels recorded yet" : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? "Record an assessment level before choosing one here." : `Average of the recorded assessment levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceCheckpoint ? ` Entries after ${esc(sinceCheckpoint.name)} on ${esc(formatDate(sinceCheckpoint.date))} are included.` : ""}</p>
+      <p class="sub">${average == null ? "Record a curriculum or learning skill level before choosing one here." : `Average of the recorded curriculum and learning skill levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceCheckpoint ? ` Entries after ${esc(sinceCheckpoint.name)} on ${esc(formatDate(sinceCheckpoint.date))} are included.` : ""}</p>
       <div class="level-row">${levelButtons}</div>
       <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
       ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
@@ -4059,6 +4211,7 @@ async function onClick(event) {
     return;
   }
   if (action === "export-class-pdf" && course) return exportReports(course, sortedStudents(course));
+  if (action === "export-class-excel" && course) return downloadExcel(course);
   if (action === "pick-student") return pickRandomStudent(course);
   if (action === "reset-student-picks") {
     tools.pickedIds = [];
