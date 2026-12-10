@@ -11,6 +11,8 @@ const ACCESS_KEY = "class-record-google-access";
 const ACCOUNT_KEY = "class-record-google-account";
 const ERROR_KEY = "class-record-google-error";
 const ID_KEY = "class-record-google-id";
+const SILENT_KEY = "class-record-google-silent";
+const QUIET_GOOGLE_ERRORS = new Set(["login_required", "interaction_required", "consent_required", "immediate_failed"]);
 let refreshTimer = 0;
 let restorePromise = null;
 
@@ -77,7 +79,8 @@ function redirectFor(scope, pending, prompt, incremental = true) {
 
 export function beginGoogleSignIn() {
   if (googleAccountEmail() && storedGoogleToken()?.token) return Promise.resolve(false);
-  return redirectFor(IDENTITY, "email", "select_account").then(() => true);
+  const prompt = googleAccountEmail() ? "" : "select_account";
+  return redirectFor(IDENTITY, "email", prompt).then(() => true);
 }
 
 export function signOutGoogle() {
@@ -213,7 +216,7 @@ function silentToken(scope, email) {
   }));
 }
 
-export function restoreGoogleSession() {
+export function restoreGoogleSession({ redirect = false } = {}) {
   const current = storedGoogleToken();
   if (current) return Promise.resolve(current);
   if (restorePromise) return restorePromise;
@@ -224,6 +227,11 @@ export function restoreGoogleSession() {
   restorePromise = silentToken(scope, email).then((saved) => {
     if (saved || scope === IDENTITY) return saved;
     return silentToken(IDENTITY, email);
+  }).then((saved) => {
+    if (saved || !redirect || !email || sessionStorage.getItem(SILENT_KEY)) return saved;
+    sessionStorage.setItem(SILENT_KEY, "1");
+    redirectFor(scope, "silent", "none");
+    return null;
   }).finally(() => {
     restorePromise = null;
   });
@@ -272,10 +280,12 @@ export async function takeGoogleResult() {
   sessionStorage.removeItem(PENDING_KEY);
   sessionStorage.removeItem(ERROR_KEY);
   if (error) {
+    if ((pending === "silent") && QUIET_GOOGLE_ERRORS.has(error)) return { pending: "silent" };
     const closed = error === "access_denied" || error === "popup_closed_by_user";
     return { pending: pending || "email", error: closed ? "Google sign-in was closed." : "Google did not allow the folder." };
   }
   const saved = storedGoogleToken();
+  if (saved && pending === "silent") sessionStorage.removeItem(SILENT_KEY);
   const idToken = sessionStorage.getItem(ID_KEY) || "";
   sessionStorage.removeItem(ID_KEY);
   if (!saved) return { pending: pending || "email", error: "Google sign-in did not finish." };

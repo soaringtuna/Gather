@@ -53,6 +53,9 @@ const COLUMNS = [
   "sinceSnapshot",
   "sinceCheckpointId",
   "seatColumnsSet",
+  "passReason",
+  "outAt",
+  "inAt",
 ];
 
 function cell(value) {
@@ -179,6 +182,18 @@ export function stateToCsv(state) {
         createdAt: entry.createdAt || "",
       }));
     }
+    for (const pass of course.passes || []) {
+      lines.push(row({
+        type: "pass",
+        courseId: course.id,
+        studentId: pass.studentId,
+        entryId: pass.id,
+        date: pass.date,
+        passReason: pass.reason,
+        outAt: pass.outAt,
+        inAt: pass.inAt || "",
+      }));
+    }
     for (const entryId of course.deletedEntryIds || []) {
       lines.push(row({
         type: "removed-entry",
@@ -290,6 +305,7 @@ export function stateFromCsv(text) {
         behaviourExpectations: [],
         sessions: [],
         entries: [],
+        passes: [],
         deletedEntryIds: [],
         deletedStudentIds: [],
         marks: {},
@@ -367,6 +383,15 @@ export function stateFromCsv(text) {
         audio: value(record, "audio"),
         createdAt: value(record, "createdAt"),
       });
+    } else if (type === "pass") {
+      course.passes.push({
+        id: value(record, "entryId"),
+        studentId: value(record, "studentId"),
+        reason: value(record, "passReason"),
+        date: value(record, "date"),
+        outAt: value(record, "outAt"),
+        inAt: value(record, "inAt"),
+      });
     } else if (type === "removed-entry") {
       const entryId = value(record, "entryId");
       if (entryId) course.deletedEntryIds.push(entryId);
@@ -417,6 +442,7 @@ export function stateFromCsv(text) {
     const removed = new Set(course.deletedEntryIds);
     course.deletedEntryIds = [...removed];
     course.entries = course.entries.filter((entry) => entry.id && !removed.has(entry.id) && !removedStudents.has(entry.studentId));
+    course.passes = (course.passes || []).filter((pass) => pass.studentId && !removedStudents.has(pass.studentId));
   }
   return { courses: [...courses.values()] };
 }
@@ -515,6 +541,23 @@ function mergeEntry(local, remote) {
   };
 }
 
+function mergePasses(localPasses, remotePasses, studentMap) {
+  const passes = copyList(localPasses).map((pass) => ({ ...pass, studentId: remap(pass.studentId, studentMap) }));
+  const seen = new Map(passes.filter((pass) => pass.id).map((pass) => [pass.id, pass]));
+  for (const remote of remotePasses || []) {
+    const pass = { ...remote, studentId: remap(remote.studentId, studentMap) };
+    if (!pass.id) continue;
+    const existing = seen.get(pass.id);
+    if (!existing) {
+      passes.push(pass);
+      seen.set(pass.id, pass);
+      continue;
+    }
+    if (!existing.inAt && pass.inAt) existing.inAt = pass.inAt;
+  }
+  return passes;
+}
+
 function mergeMarks(localMarks, remoteMarks, studentMap) {
   const marks = {};
   for (const [studentId, mark] of Object.entries(localMarks || {})) {
@@ -591,6 +634,7 @@ function mergeCourse(local, remote) {
     behaviourExpectations: behaviour.items,
     sessions: sessions.sessions,
     entries,
+    passes: mergePasses(local.passes, remote.passes, students.idMap),
     deletedEntryIds: [...removed],
     deletedStudentIds: [...removedStudents],
     marks: mergeMarks(local.marks, remote.marks, students.idMap),

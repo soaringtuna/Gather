@@ -32,6 +32,44 @@ function audioSrc(value) {
   return "";
 }
 
+function localDateFromIso(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function normalizePass(raw) {
+  const reason = ["bathroom", "administrative", "other"].includes(raw?.reason) ? raw.reason : "";
+  const outAt = String(raw?.outAt || "");
+  const started = Date.parse(outAt);
+  if (!raw?.studentId || !reason || !Number.isFinite(started)) return null;
+  const returned = Date.parse(raw?.inAt);
+  const inAt = Number.isFinite(returned) && returned >= started ? new Date(returned).toISOString() : "";
+  return {
+    id: String(raw.id || `out-${started}`),
+    studentId: String(raw.studentId),
+    reason,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.date || "")) ? String(raw.date) : localDateFromIso(outAt),
+    outAt: new Date(started).toISOString(),
+    inAt,
+  };
+}
+
+function normalizePasses(raw, studentIds) {
+  const passes = (Array.isArray(raw) ? raw : [])
+    .map(normalizePass)
+    .filter((pass) => pass && studentIds.has(pass.studentId))
+    .sort((a, b) => a.outAt.localeCompare(b.outAt) || a.id.localeCompare(b.id));
+  const openByStudent = new Map();
+  for (const pass of passes) {
+    if (pass.inAt) continue;
+    const previous = openByStudent.get(pass.studentId);
+    if (previous && !previous.inAt) previous.inAt = pass.outAt;
+    openByStudent.set(pass.studentId, pass);
+  }
+  return passes;
+}
+
 function normalizeEntry(raw) {
   const level = String(raw?.level ?? "");
   if (!raw?.studentId || !["conversation", "observation"].includes(raw.kind)) return null;
@@ -122,6 +160,7 @@ export function normalizeCourse(raw) {
     deletedEntryIds: [...removedEntries],
     deletedStudentIds,
     entries: normalizedEntries.filter((entry) => entry && !removedEntries.has(entry.id) && !removedStudents.has(entry.studentId)),
+    passes: normalizePasses(raw?.passes, new Set(students.map((student) => student.id))),
     marks: raw?.marks && typeof raw.marks === "object" ? raw.marks : {},
   };
 }

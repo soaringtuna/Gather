@@ -1,8 +1,8 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=21";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=22";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=23";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=24";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=17";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=18";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=13";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=8";
+} from "./model.js?v=14";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=9";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -50,6 +50,7 @@ let ui = {
   setupOpen: {},
   setupTab: "course",
   entryMode: "single",
+  hallReason: "bathroom",
   entriesOpen: {},
   checkpointDraft: {},
   multi: null,
@@ -71,6 +72,7 @@ const tools = {
   numberMin: 1,
   numberMax: 20,
   number: "",
+  timerDraft: null,
   wordTopic: "",
   word: "",
 };
@@ -631,6 +633,7 @@ function forgetStudents(course, ids) {
   course.deletedStudentIds = [...removed];
   course.students = course.students.filter((student) => !removed.has(student.id));
   for (const id of list) delete course.marks?.[id];
+  if (Array.isArray(course.passes)) course.passes = course.passes.filter((pass) => !removed.has(pass.studentId));
 }
 
 let driveSyncTimer = 0;
@@ -1327,13 +1330,13 @@ function parseRoute() {
   const params = new URLSearchParams(queryAt === -1 ? "" : hash.slice(queryAt + 1));
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "new") return { name: "new" };
-  if (["class", "roster", "setup", "tools"].includes(parts[0]) && parts.length === 1) return { name: parts[0] };
+  if (["class", "roster", "setup", "tools", "hall"].includes(parts[0]) && parts.length === 1) return { name: parts[0] };
   if (parts[0] === "c" && parts[1]) {
     const courseId = parts[1];
     const page = parts[2] || "class";
     if (page === "capture" && parts[3]) return { name: "capture", courseId, studentId: parts[3], entryId: parts[4] || null, returnTo: params.get("return") || "" };
     if (page === "s" && parts[3]) return { name: "student", courseId, studentId: parts[3] };
-    if (["class", "roster", "setup", "tools"].includes(page)) return { name: page, courseId };
+    if (["class", "roster", "setup", "tools", "hall"].includes(page)) return { name: page, courseId };
     return { name: "class", courseId };
   }
   return { name: "home" };
@@ -1375,7 +1378,7 @@ let keptTab = "class";
 function tabName(route = parseRoute()) {
   if (route.name === "student") return "roster";
   if (route.name === "capture") return "class";
-  if (["class", "roster", "setup", "tools"].includes(route.name)) return route.name;
+  if (["class", "roster", "setup", "tools", "hall"].includes(route.name)) return route.name;
   return "";
 }
 
@@ -1524,11 +1527,12 @@ function paint(route, course) {
     return;
   }
   let body = "";
-  if (!course && (route.name === "class" || route.name === "roster")) body = renderNoClass(route.name);
+  if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
   else if (!course && route.name === "setup") body = renderEmptySetup();
   else if (route.name === "home") body = renderHome();
   else if (route.name === "new") body = renderNewCourse();
   else if (route.name === "class") body = renderClass(course);
+  else if (route.name === "hall") body = renderHall(course);
   else if (route.name === "roster") body = renderRoster(course);
   else if (route.name === "setup") body = renderSetup(course);
   else if (route.name === "tools") body = renderTools(course);
@@ -1606,6 +1610,8 @@ function paint(route, course) {
       }
     }
     ensureTimerLoop();
+    alignWheels();
+    ensureHallClock();
   });
 }
 
@@ -1785,7 +1791,7 @@ function classSwitcher(course) {
 function shell(route, course, body) {
   const capturing = route.name === "capture";
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
-  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
+  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
   const heading = course ? "" : route.name === "new" ? t("New Class") : route.name === "home" ? t("Classes") : "";
   const lede = course
     ? ""
@@ -1826,6 +1832,7 @@ function tabIcon(page) {
     roster: "M19 3h-4.18A3 3 0 0 0 12 1a3 3 0 0 0-2.82 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 0a1 1 0 0 1 1 1h-2a1 1 0 0 1 1-1zM8 9h8v2H8V9zm0 4h8v2H8v-2z",
     tools: "M22.7 19.3 13.4 10a5.5 5.5 0 0 0-7.3-7.1L9.4 6.2 7.6 8 4.3 4.7A5.5 5.5 0 0 0 10 12.1l9.3 9.3a1 1 0 0 0 1.4 0l2-2a1 1 0 0 0 0-1.4z",
     setup: "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.48.41l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.59.22L2.71 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.13.22.39.31.59.22l2.39-.96c.51.4 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96c.22.09.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z",
+    hall: "M4 7h9.2l-2.6-2.6L12 3l6 6-6 6-1.4-1.4L13.2 11H4V7zm16 10H10.8l2.6 2.6L12 21l-6-6 6-6 1.4 1.4L10.8 13H20v4z",
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${paths[page] || ""}"/></svg>`;
 }
@@ -1833,10 +1840,11 @@ function tabIcon(page) {
 function pageSwitch(course, route) {
   const current = route.name === "student" ? "roster" : route.name;
   const pages = [
+    ["setup", "SETUP", "page-setup"],
     ["class", "COLLECT", "page-entry"],
+    ["hall", "IN/OUT", "page-hall"],
     ["roster", "EVIDENCE", "page-evidence"],
     ["tools", "TOOLS", "page-tools"],
-    ["setup", "SETUP", "page-setup"],
   ];
   const active = pages.find(([page]) => page === current) || pages[0];
   const items = pages
@@ -1853,7 +1861,7 @@ function pageSwitch(course, route) {
 }
 
 function renderNoClass(page) {
-  const title = page === "roster" ? t("Evidence") : t("Collect");
+  const title = page === "roster" ? t("Evidence") : page === "hall" ? t("In / Out") : t("Collect");
   return `<section class="card stack"><h1>${esc(title)}</h1><p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="#/setup">${esc(t("Setup"))}</a></section>`;
 }
 
@@ -1939,9 +1947,108 @@ function setTimerDuration(seconds) {
   const next = Math.max(0, Math.round(seconds));
   stopTimer();
   tools.timerDone = false;
+  tools.timerDraft = null;
   tools.timerSet = next;
   tools.timerLeft = next;
   render();
+}
+
+function numberWheel({ id, label, min, max, value }) {
+  const low = Math.round(Number(min) || 0);
+  const high = Math.max(low, Math.round(Number(max) || low));
+  const current = Math.min(high, Math.max(low, Math.round(Number(value) || low)));
+  const items = [];
+  for (let number = low; number <= high; number += 1) {
+    items.push(`<button type="button" class="wheel-item${number === current ? " is-selected" : ""}" data-value="${number}" tabindex="-1">${number}</button>`);
+  }
+  return `<div class="wheel-field"><span class="wheel-label" id="${id}-label">${esc(t(label))}</span><div class="wheel" data-wheel="${id}" role="spinbutton" tabindex="0" aria-labelledby="${id}-label" aria-valuemin="${low}" aria-valuemax="${high}" aria-valuenow="${current}"><div class="wheel-list">${items.join("")}</div></div></div>`;
+}
+
+let aligningWheels = false;
+
+function wheelNumber(id, fallback) {
+  const wheel = document.querySelector(`[data-wheel="${id}"]`);
+  const value = Number(wheel?.getAttribute("aria-valuenow"));
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function rememberWheel(wheel) {
+  const id = wheel?.dataset.wheel;
+  const value = Number(wheel?.getAttribute("aria-valuenow"));
+  if (!id || !Number.isFinite(value)) return;
+  if (id === "group-count") {
+    if (tools.groupMode === "size") tools.groupSize = value;
+    else tools.groupCount = value;
+  } else if (id === "number-min") tools.numberMin = value;
+  else if (id === "number-max") tools.numberMax = value;
+  else if (id === "timer-minutes" || id === "timer-seconds") {
+    const base = tools.timerDraft ?? tools.timerSet;
+    const minutes = id === "timer-minutes" ? value : wheelNumber("timer-minutes", Math.floor(base / 60));
+    const seconds = id === "timer-seconds" ? value : wheelNumber("timer-seconds", base % 60);
+    tools.timerDraft = Math.min(180, minutes) * 60 + Math.min(59, seconds);
+  }
+}
+
+function centerInList(list, item) {
+  if (!list.clientHeight) return;
+  const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2;
+}
+
+function selectWheelItem(item, { scroll = true } = {}) {
+  const wheel = item.closest(".wheel");
+  const list = item.closest(".wheel-list");
+  if (!wheel || !list) return;
+  list.querySelectorAll(".wheel-item").forEach((node) => node.classList.toggle("is-selected", node === item));
+  wheel.setAttribute("aria-valuenow", item.dataset.value || "0");
+  if (scroll) {
+    aligningWheels = true;
+    centerInList(list, item);
+    requestAnimationFrame(() => {
+      aligningWheels = false;
+    });
+  }
+  rememberWheel(wheel);
+}
+
+function nudgeWheel(wheel, direction) {
+  const items = [...wheel.querySelectorAll(".wheel-item")];
+  const index = items.findIndex((item) => item.classList.contains("is-selected"));
+  const next = items[Math.min(items.length - 1, Math.max(0, (index < 0 ? 0 : index) + direction))];
+  if (next) selectWheelItem(next);
+}
+
+function onWheelScroll(event) {
+  const list = event.target;
+  if (!(list instanceof Element) || !list.classList.contains("wheel-list") || aligningWheels) return;
+  const wheel = list.closest(".wheel");
+  const items = [...list.querySelectorAll(".wheel-item")];
+  if (!wheel || !items.length) return;
+  const mid = list.scrollTop + list.clientHeight / 2;
+  let best = items[0];
+  let bestDist = Infinity;
+  for (const item of items) {
+    const center = item.offsetTop + item.offsetHeight / 2;
+    const dist = Math.abs(center - mid);
+    if (dist < bestDist) {
+      best = item;
+      bestDist = dist;
+    }
+  }
+  if (!best.classList.contains("is-selected")) selectWheelItem(best, { scroll: false });
+}
+
+function alignWheels() {
+  aligningWheels = true;
+  document.querySelectorAll(".wheel").forEach((wheel) => {
+    const list = wheel.querySelector(".wheel-list");
+    const selected = list?.querySelector(".is-selected");
+    if (!list || !selected) return;
+    centerInList(list, selected);
+  });
+  requestAnimationFrame(() => {
+    aligningWheels = false;
+  });
 }
 
 let toolSpin = 0;
@@ -2016,25 +2123,26 @@ function renderTools(course) {
           <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> ${esc(t("Number of Groups"))}</label>
           <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> ${esc(t("Students in a Group"))}</label>
         </div>
-        <label class="field">${esc(t(tools.groupMode === "size" ? "Students in a Group" : "Number of Groups"))}<input id="group-count" type="number" min="${tools.groupMode === "size" ? 1 : 2}" max="${students.length}" step="1" value="${tools.groupMode === "size" ? tools.groupSize : tools.groupCount}" /></label>
+        ${numberWheel({ id: "group-count", label: tools.groupMode === "size" ? "Students in a Group" : "Number of Groups", min: tools.groupMode === "size" ? 1 : 2, max: Math.max(tools.groupMode === "size" ? 1 : 2, students.length), value: tools.groupMode === "size" ? tools.groupSize : tools.groupCount })}
         <button type="button" class="primary full-button" data-action="make-groups">${esc(t("Make Groups"))}</button>
         ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>${esc(t("Group {n}", { n: index + 1 }))}</h3><ul>${group.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></article>`).join("")}</div>
         <div class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></div>
         <button type="button" class="primary full-button" data-action="pick-group">${esc(t("Pick a Group"))}</button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}`;
-  const timerMinutes = Math.floor(tools.timerSet / 60);
-  const timerSeconds = tools.timerSet % 60;
-  const timerBody = `<div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
-    <div class="row">
-      <label class="field">${esc(t("Minutes"))}<input id="timer-minutes" type="number" min="0" max="180" step="1" value="${timerMinutes}" /></label>
-      <label class="field">${esc(t("Seconds"))}<input id="timer-seconds" type="number" min="0" max="59" step="1" value="${timerSeconds}" /></label>
+  const timerShown = tools.timerDraft ?? tools.timerSet;
+  const timerMinutes = Math.floor(timerShown / 60);
+  const timerSeconds = timerShown % 60;
+  const timerBody = `<div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds && tools.timerDraft == null ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
+    <div class="wheel-row">
+      ${numberWheel({ id: "timer-minutes", label: "Minutes", min: 0, max: 180, value: timerMinutes })}
+      ${numberWheel({ id: "timer-seconds", label: "Seconds", min: 0, max: 59, value: timerSeconds })}
     </div>
     <button type="button" class="ghost full-button" data-action="set-custom-timer">${esc(t("Set Custom Time"))}</button>
     <div class="tool-stage${tools.timerDone ? " is-done" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t(tools.timerDone ? "Time is up" : "Timer"))}</p><p class="tool-name" id="tool-timer">${clockText(timerRemaining())}</p></div>
     <button type="button" class="primary full-button" id="timer-toggle" data-action="toggle-timer">${esc(t(tools.timerRunning ? "Pause" : "Start"))}</button>
     <button type="button" class="ghost full-button" data-action="reset-timer">${esc(t("Reset"))}</button>`;
-  const numberBody = `<div class="row">
-      <label class="field">${esc(t("From"))}<input id="number-min" type="number" step="1" value="${tools.numberMin}" /></label>
-      <label class="field">${esc(t("To"))}<input id="number-max" type="number" step="1" value="${tools.numberMax}" /></label>
+  const numberBody = `<div class="wheel-row">
+      ${numberWheel({ id: "number-min", label: "From", min: 0, max: 100, value: tools.numberMin })}
+      ${numberWheel({ id: "number-max", label: "To", min: 0, max: 100, value: tools.numberMax })}
     </div>
     <div class="tool-stage${tools.number !== "" ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Number"))}</p><p class="tool-name" id="number-spin">${esc(tools.number === "" ? t("Pick a number") : String(tools.number))}</p></div>
     <button type="button" class="primary full-button" data-action="pick-number">${esc(t("Pick a Number"))}</button>`;
@@ -2136,9 +2244,8 @@ function makeGroups(course) {
     showToast("Add at least two students.");
     return;
   }
-  const field = document.getElementById("group-count");
   const bySize = tools.groupMode === "size";
-  let count = Math.round(Number(field?.value ?? (bySize ? tools.groupSize : tools.groupCount)));
+  let count = Math.round(wheelNumber("group-count", bySize ? tools.groupSize : tools.groupCount));
   if (!Number.isFinite(count)) count = bySize ? 2 : 2;
   count = Math.min(students.length, Math.max(bySize ? 1 : 2, count));
   if (bySize) tools.groupSize = count;
@@ -2170,10 +2277,8 @@ function pickRandomGroup() {
 }
 
 function pickRandomNumber() {
-  const minField = document.getElementById("number-min");
-  const maxField = document.getElementById("number-max");
-  let min = Math.round(Number(minField?.value ?? tools.numberMin));
-  let max = Math.round(Number(maxField?.value ?? tools.numberMax));
+  let min = Math.round(wheelNumber("number-min", tools.numberMin));
+  let max = Math.round(wheelNumber("number-max", tools.numberMax));
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
     showToast("Enter a lowest and highest number.");
     return;
@@ -2497,11 +2602,233 @@ function seatLockButton(locked) {
   return `<button type="button" class="ghost seat-lock" data-action="toggle-seat-lock" aria-pressed="${locked ? "true" : "false"}" aria-label="${label}">${seatLockIcon(locked)}</button>`;
 }
 
-function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
+const HALL_REASONS = [
+  ["bathroom", "Bathroom"],
+  ["administrative", "Administrative"],
+  ["other", "Other"],
+];
+
+function hallReasonLabel(reason) {
+  return HALL_REASONS.find(([id]) => id === reason)?.[1] || "Other";
+}
+
+function coursePasses(course) {
+  return Array.isArray(course?.passes) ? course.passes : [];
+}
+
+function passesForStudent(course, studentId) {
+  return coursePasses(course).filter((pass) => pass.studentId === studentId);
+}
+
+function isoPlusDays(iso, days) {
+  const [year, month, day] = String(iso || "").split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const date = new Date(year, month - 1, day + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function passSpan(pass, now = Date.now()) {
+  const start = Date.parse(pass?.outAt);
+  const end = pass?.inAt ? Date.parse(pass.inAt) : now;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return end - start;
+}
+
+function formatStay(ms) {
+  const seconds = Math.max(0, Math.round(Number(ms) / 1000));
+  if (seconds < 60) return t("{count} sec", { count: seconds });
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return t("{count} min", { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? t("{hours} h {minutes} min", { hours, minutes: rest }) : t("{hours} h", { hours });
+}
+
+function shortStay(outAt, endAt) {
+  const seconds = Math.max(0, Math.round(passSpan({ outAt, inAt: endAt || "" }) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function clockTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(getLang() === "fr" ? "fr-CA" : "en-CA", { hour: "numeric", minute: "2-digit" });
+}
+
+function passLine(pass) {
+  const left = clockTime(pass.outAt);
+  if (!pass.inAt) return t("Out since {time}", { time: left });
+  return t("{left} to {back} · {stay}", { left, back: clockTime(pass.inAt), stay: formatStay(passSpan(pass)) });
+}
+
+function hallTotals(passes) {
+  const byReason = { bathroom: 0, administrative: 0, other: 0 };
+  let span = 0;
+  for (const pass of passes) {
+    if (byReason[pass.reason] != null) byReason[pass.reason] += 1;
+    span += passSpan(pass);
+  }
+  return { count: passes.length, byReason, span };
+}
+
+function hallReasonBits(byReason) {
+  return HALL_REASONS
+    .filter(([id]) => byReason[id])
+    .map(([id, label]) => t(`${label} {count}`, { count: byReason[id] }));
+}
+
+function hallRosterLine(course, studentId) {
+  const passes = passesForStudent(course, studentId);
+  if (!passes.length) return "";
+  const totals = hallTotals(passes);
+  const open = passes.some((pass) => !pass.inAt);
+  const line = t(totals.count === 1 ? "{count} time out of class · {time}" : "{count} times out of class · {time}", {
+    count: totals.count,
+    time: formatStay(totals.span),
+  });
+  return open ? `${line}${t(" · out now")}` : line;
+}
+
+function hallTile(course, student, weekStart) {
+  const passes = passesForStudent(course, student.id);
+  const open = passes.find((pass) => !pass.inAt);
+  const weekEnd = isoPlusDays(weekStart, 7);
+  const weekly = weekEnd ? passes.filter((pass) => pass.date >= weekStart && pass.date < weekEnd).length : passes.length;
+  const total = passes.length;
+  const extra = open ? t(", out for {reason}", { reason: t(hallReasonLabel(open.reason)) }) : "";
+  const label = t("{name}, {weekly} this week, {total} total{extra}", { name: studentName(student), weekly, total, extra });
+  const weekMark = open
+    ? `<span class="tile-count week" data-out-at="${esc(open.outAt)}">${esc(shortStay(open.outAt))}</span>`
+    : `<span class="tile-count week" aria-hidden="true">${weekly}</span>`;
+  const tip = `${studentName(student)}${open ? ` · ${t(hallReasonLabel(open.reason))}` : ""}`;
+  return `<div class="tile${open ? " is-out" : ""}" data-student="${esc(student.id)}">${weekMark}<span class="tile-count total" aria-hidden="true">${total}</span><button type="button" data-action="hall-toggle" data-student="${esc(student.id)}" aria-pressed="${open ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button><span class="tile-tip" role="tooltip">${esc(tip)}</span></div>`;
+}
+
+function hallList(course, weekStart) {
+  const weekEnd = isoPlusDays(weekStart, 7);
+  const rows = listViewStudents(course).map((student) => {
+    const passes = passesForStudent(course, student.id);
+    const open = passes.find((pass) => !pass.inAt);
+    const weekly = weekEnd ? passes.filter((pass) => pass.date >= weekStart && pass.date < weekEnd).length : passes.length;
+    const detail = open
+      ? `${esc(t(hallReasonLabel(open.reason)))} · <span data-out-at="${esc(open.outAt)}">${esc(shortStay(open.outAt))}</span>`
+      : esc(t("{weekly} this week, {total} total", { weekly, total: passes.length }));
+    return `<button type="button" class="hall-row${open ? " is-out" : ""}" data-action="hall-toggle" data-student="${esc(student.id)}" aria-pressed="${open ? "true" : "false"}"><strong>${esc(studentName(student))}</strong><span>${detail}</span></button>`;
+  }).join("");
+  return `<div class="hall-list">${rows}</div>`;
+}
+
+function hallRecordSection(course, student) {
+  const passes = [...passesForStudent(course, student.id)].sort((a, b) => b.outAt.localeCompare(a.outAt));
+  const open = passes.find((pass) => !pass.inAt);
+  const totals = hallTotals(passes);
+  const bits = hallReasonBits(totals.byReason);
+  const summary = passes.length
+    ? `${t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) })}${bits.length ? `. ${bits.join(" · ")}.` : "."}`
+    : t("No out-of-class records yet.");
+  const current = open ? `<p>${esc(t("Currently out: {reason}, since {time}.", { reason: t(hallReasonLabel(open.reason)), time: clockTime(open.outAt) }))}</p>` : "";
+  const items = passes.length
+    ? `<ul class="hall-log">${passes.map((pass) => `<li><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><p class="sub">${esc(formatDate(pass.date))} · ${esc(passLine(pass))}</p></li>`).join("")}</ul>`
+    : "";
+  return `<section class="panel"><h2>${esc(t("Out of Class"))}</h2><p>${esc(summary)}</p>${current}${items}</section>`;
+}
+
+function hallReportBlock(course, student) {
+  const passes = [...passesForStudent(course, student.id)].sort((a, b) => a.outAt.localeCompare(b.outAt));
+  if (!passes.length) return "";
+  const totals = hallTotals(passes);
+  const bits = hallReasonBits(totals.byReason);
+  const rows = passes.map((pass) => `<tr><td>${esc(formatDate(pass.date))}</td><td>${esc(t(hallReasonLabel(pass.reason)))}</td><td>${esc(clockTime(pass.outAt))}</td><td>${esc(pass.inAt ? clockTime(pass.inAt) : t("Still out"))}</td><td>${esc(formatStay(passSpan(pass)))}</td></tr>`).join("");
+  return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function toggleHall(course, studentId) {
+  const student = studentById(course, studentId);
+  if (!student) return;
+  if (!Array.isArray(course.passes)) course.passes = [];
+  const open = course.passes.find((pass) => pass.studentId === studentId && !pass.inAt);
+  if (open) {
+    open.inAt = new Date().toISOString();
+    persist();
+    showToast("{name} is back. {time} out of class.", { name: studentFirstName(student), time: formatStay(passSpan(open)) });
+  } else {
+    const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
+    ui.hallReason = reason;
+    course.passes.push({
+      id: uid("out"),
+      studentId,
+      reason,
+      date: todayISO(),
+      outAt: new Date().toISOString(),
+      inAt: "",
+    });
+    persist();
+    showToast("{name} left the class. {reason}.", { name: studentFirstName(student), reason: t(hallReasonLabel(reason)) });
+  }
+  render();
+}
+
+let hallClock = 0;
+
+function ensureHallClock() {
+  if (!document.querySelector("[data-out-at]")) {
+    clearInterval(hallClock);
+    hallClock = 0;
+    return;
+  }
+  if (hallClock) return;
+  hallClock = setInterval(() => {
+    const nodes = document.querySelectorAll("[data-out-at]");
+    if (!nodes.length) {
+      clearInterval(hallClock);
+      hallClock = 0;
+      return;
+    }
+    nodes.forEach((node) => {
+      node.textContent = shortStay(node.dataset.outAt);
+    });
+  }, 1000);
+}
+
+function renderHall(course) {
+  const layout = seatLayout(course);
+  const weekStart = weekStartFor(course);
+  const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
+  ui.hallReason = reason;
+  const reasons = `<div class="hall-reasons" role="group" aria-label="${esc(t("Reason"))}">${HALL_REASONS.map(([id, label]) => `<button type="button" class="kind-btn hall-reason" data-action="hall-reason" data-reason="${id}" aria-pressed="${id === reason ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>`;
+  const today = todayISO();
+  const logRows = coursePasses(course)
+    .filter((pass) => pass.date === today || !pass.inAt)
+    .sort((a, b) => b.outAt.localeCompare(a.outAt));
+  const log = logRows.length
+    ? `<ul class="hall-log">${logRows.map((pass) => {
+        const student = studentById(course, pass.studentId);
+        const name = student ? studentName(student) : t("Student");
+        const when = pass.date === today ? passLine(pass) : `${formatDate(pass.date)} · ${passLine(pass)}`;
+        return `<li><strong>${esc(name)}</strong> · ${esc(t(hallReasonLabel(pass.reason)))}<p class="sub">${esc(when)}</p></li>`;
+      }).join("")}</ul>`
+    : `<p class="sub">${esc(t("No out-of-class records yet."))}</p>`;
+  return `<div class="stack class-page">
+    ${sampleBanner(course)}
+    <section class="panel hall-panel">
+      <h2>${esc(t("IN/OUT"))}</h2>
+      <p class="sub">${esc(t("Choose a reason, then tap a student who is leaving. Tap that student again when they return."))}</p>
+      ${reasons}
+    </section>
+    ${seatPlanPanel(course, { hall: true, layout, weekStart })}
+    <section class="panel"><h2>${esc(t("Today"))}</h2>${log}</section>
+  </div>`;
+}
+
+function seatPlanPanel(course, { picking = false, hall = false, layout, target, weekStart }) {
   const picked = new Set(picking ? (ui.multi?.ids || []) : []);
   const tiles = layout.cells
     .map((student) => {
       if (!student) return `<div class="tile is-empty" aria-hidden="true"></div>`;
+      if (hall) return hallTile(course, student, weekStart);
       const weekly = weeklyEntryCount(course, student.id, weekStart);
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
       const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
@@ -2524,6 +2851,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
     })
     .join("");
   const seatNote = [
+    hall ? t("Tap a student to sign them out. Tap again when they return.") : "",
     picking ? t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }) : "",
     course.seatLocked ? "" : t("Drag tiles to rearrange them."),
   ].filter(Boolean).join(" ");
@@ -2537,7 +2865,18 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
         <label class="field">${esc(t("Rows"))}<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
         ${pickButtons}
       </div>`;
-  return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
+  const listBody = hall
+    ? hallList(course, weekStart)
+    : `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>${pickButtons}</div>
+          ${picking
+            ? `<div class="multi-checks" role="group" aria-label="${esc(t("Students for this entry"))}">${listViewStudents(course).map((student) => {
+                const name = studentName(student);
+                const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
+                const chosen = picked.has(student.id);
+                return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
+              }).join("")}</div>`
+            : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`;
+  return `<section class="panel seat-plan${hall ? " is-hall" : ""}${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
       <div class="panel-head">
         <h2>${esc(t("STUDENTS"))}</h2>
         <div class="panel-actions">
@@ -2546,17 +2885,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
         </div>
       </div>
       ${listView
-        ? (course.students.length
-          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>${pickButtons}</div>
-          ${picking
-            ? `<div class="multi-checks" role="group" aria-label="${esc(t("Students for this entry"))}">${listViewStudents(course).map((student) => {
-                const name = studentName(student);
-                const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
-                const chosen = picked.has(student.id);
-                return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
-              }).join("")}</div>`
-            : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`
-          : addStudents)
+        ? (course.students.length ? listBody : addStudents)
         : `${tileBlock}${seatControls}`}
     </section>`;
 }
@@ -3004,6 +3333,7 @@ function studentReportPage(course, student) {
       empty: "No behaviour entries yet.",
       caption: "The line joins each recorded behaviour entry, oldest on the left. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. Behaviour entries are not included in the average or the level counts.",
     })}
+    ${hallReportBlock(course, student)}
     ${notes ? `<h2>${esc(t("Notes"))}</h2><p class="report-notes">${esc(notes)}</p>` : ""}
     <h2>Entries</h2>
     <table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Kind"))}</th><th>${esc(t("Expectation"))}</th><th>${esc(t("Level"))}</th><th>${esc(t("Percent"))}</th><th>${esc(t("Note"))}</th></tr></thead><tbody>${entryRows}</tbody></table>
@@ -3043,6 +3373,23 @@ function numberOrBlank(value) {
 function listRows(items) {
   const rows = [["Name", "Description"]];
   for (const item of items || []) rows.push([item.label || "", item.detail && item.detail !== item.label ? item.detail : ""]);
+  return rows;
+}
+
+function hallSheetRows(course) {
+  const students = new Map(sortedStudents(course).map((student) => [student.id, student]));
+  const rows = [["Student", "Reason", "Date", "Left", "Returned", "Time out"]];
+  for (const pass of [...coursePasses(course)].sort((a, b) => a.outAt.localeCompare(b.outAt))) {
+    const student = students.get(pass.studentId);
+    rows.push([
+      student ? studentName(student) : "Former student",
+      hallReasonLabel(pass.reason),
+      pass.date || "",
+      clockTime(pass.outAt),
+      pass.inAt ? clockTime(pass.inAt) : "Still out",
+      formatStay(passSpan(pass)),
+    ]);
+  }
   return rows;
 }
 
@@ -3112,6 +3459,7 @@ function excelSheets(course) {
     { name: "Curriculum", rows: listRows(course.expectations) },
     { name: "Learning Skills", rows: listRows(course.learningSkills) },
     { name: "Behaviour Expectations", rows: listRows(course.behaviourExpectations) },
+    { name: "Out of Class", rows: hallSheetRows(course) },
     { name: "Checkpoints", rows: checkpointRows },
     { name: "Marks", rows: markRows },
   ];
@@ -3185,7 +3533,7 @@ function renderRoster(course) {
           </span>
           <div class="summary-side">
             <div class="tally" aria-label="${esc(t("Assessment entries by level, behaviour count, and behaviour signal"))}">${bars}</div>
-            <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}</p>
+            <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}${hallRosterLine(course, student.id) ? ` · ${esc(hallRosterLine(course, student.id))}` : ""}</p>
           </div>
         </a>
         <div class="summary-calendar">${levelCalendar(summary.entries, studentName(student), student.id)}</div>
@@ -3201,6 +3549,7 @@ function renderRoster(course) {
     <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="${esc(t("Find A Student"))}" aria-label="${esc(t("Find A Student"))}" /></label>
     <div class="summary-list">${rows || `<p>${esc(t("No students match."))}</p>`}</div>
     <p class="sub">${esc(t("The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark."))}</p>
+    ${coursePasses(course).length ? `<p class="sub">${esc(t("Out-of-class times are listed with each student. They are not part of the level average."))}</p>` : ""}
     <button type="button" class="danger full-button noprint" data-action="clear-class-entries">${esc(t("Erase All Entries"))}</button>
   </div>`;
 }
@@ -3607,6 +3956,7 @@ function renderStudent(course, student) {
       empty: "No behaviour entries yet.",
       marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
     })}
+    ${hallRecordSection(course, student)}
     <section class="panel">
       <h2>${esc(t("Current Average Level"))}</h2>
       <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
@@ -4401,6 +4751,11 @@ async function onClick(event) {
     event.preventDefault();
     return;
   }
+  const wheelItem = event.target.closest(".wheel-item");
+  if (wheelItem && appEl.contains(wheelItem)) {
+    selectWheelItem(wheelItem);
+    return;
+  }
   if (!event.target.closest(".course-search")) closeCourseResults();
   const target = event.target.closest("[data-action]");
   if (!target || !appEl.contains(target)) return;
@@ -4413,6 +4768,12 @@ async function onClick(event) {
   }
   if (action === "email-backup") return backupClassFiles();
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
+  if (action === "hall-reason") {
+    if (HALL_REASONS.some(([id]) => id === target.dataset.reason)) ui.hallReason = target.dataset.reason;
+    render();
+    return;
+  }
+  if (action === "hall-toggle" && course) return toggleHall(course, target.dataset.student);
   if (action === "google-sign-in") {
     if (googleSignedIn()) return;
     rememberScroll();
@@ -4483,8 +4844,8 @@ async function onClick(event) {
   if (action === "pick-group") return pickRandomGroup();
   if (action === "set-timer") return setTimerDuration(Number(target.dataset.seconds));
   if (action === "set-custom-timer") {
-    const minutes = Math.min(180, Math.max(0, Math.round(Number(document.getElementById("timer-minutes")?.value || 0))));
-    const seconds = Math.min(59, Math.max(0, Math.round(Number(document.getElementById("timer-seconds")?.value || 0))));
+    const minutes = Math.min(180, Math.max(0, Math.round(wheelNumber("timer-minutes", 0))));
+    const seconds = Math.min(59, Math.max(0, Math.round(wheelNumber("timer-seconds", 0))));
     if (minutes * 60 + seconds <= 0) {
       showToast("Set a time above zero.");
       return;
@@ -5686,6 +6047,12 @@ async function onImport(event) {
 }
 
 function onClassSwitchKey(event) {
+  const wheel = event.target?.closest?.(".wheel");
+  if (wheel && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    event.preventDefault();
+    nudgeWheel(wheel, event.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
   if (onCourseSearchKey(event)) return;
   const target = event.target;
   if (target?.id !== "class-switch") return;
@@ -5948,6 +6315,7 @@ function holdViewport() {
 }
 
 function googleAuthReturning() {
+  if (sessionStorage.getItem("class-record-google-pending") === "silent") return false;
   return Boolean(sessionStorage.getItem("class-record-google-pending") || sessionStorage.getItem("class-record-google-error"));
 }
 
@@ -6001,6 +6369,7 @@ function start() {
   appEl.addEventListener("paste", onStudentPaste);
   appEl.addEventListener("focusout", onFocusOut);
   appEl.addEventListener("keydown", onClassSwitchKey);
+  appEl.addEventListener("scroll", onWheelScroll, true);
   appEl.addEventListener("toggle", onSetupFold, true);
   appEl.addEventListener("pointerdown", onPointerDown);
   appEl.addEventListener("pointermove", onPointerMove);
@@ -6027,10 +6396,11 @@ async function resumeGoogle() {
   const picked = takePickedFolder();
   if (picked?.folder) rememberFolder(picked.folder);
   const result = await takeGoogleResult();
+  const silent = result?.pending === "silent";
   if (result?.email) rememberGoogleAccount(googleEmail(result.email) || result.email);
-  if (result?.error) showToast(result.error);
-  if (result) showGoogleSetupAfterSignIn();
-  if (!storedGoogleToken()) await restoreGoogleSession();
+  if (result?.error && !silent) showToast(result.error);
+  if (result && !silent) showGoogleSetupAfterSignIn();
+  if (!storedGoogleToken()) await restoreGoogleSession({ redirect: true });
   refreshGoogleFields();
   const wantsPull = sessionStorage.getItem("class-record-google-pull") === "1" || sessionStorage.getItem("class-record-google-save") === "1";
   if (wantsPull) {

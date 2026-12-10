@@ -419,6 +419,78 @@ h2 { font-size: 1.05rem; }
 .page-setup:hover { background: #991b1b; color: white; }
 .page-tools { background: #facc15; color: #121417; }
 .page-tools:hover { background: #eab308; color: #121417; }
+.page-hall { background: #121417; color: white; }
+.page-hall:hover { background: #000; color: white; }
+.hall-reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.hall-reasons .kind-btn { flex: 1 1 7rem; }
+.hall-list { display: flex; flex-direction: column; gap: 8px; }
+.hall-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  text-align: left;
+}
+.hall-row.is-out { background: #fdba74; }
+.hall-log { margin: 0; padding-left: 1.1rem; }
+.tile.is-out { background: #fdba74; color: #121417; }
+.tile.is-out:hover { background: #fb923c; }
+.tile.is-out .tile-count { font-size: 0.95rem; }
+.wheel-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
+.wheel-field { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 4.6rem; flex: none; }
+.wheel-label { font-size: 0.85rem; font-weight: 700; text-align: center; line-height: 1.15; }
+.wheel {
+  position: relative;
+  width: 4.6rem;
+  height: 8.4rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.wheel-list {
+  height: 100%;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  padding: 2.8rem 0;
+  overscroll-behavior: contain;
+}
+.wheel-list::-webkit-scrollbar { display: none; }
+.wheel-item {
+  scroll-snap-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 2.8rem;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.wheel-item.is-selected { color: var(--ink); font-size: 1.35rem; font-weight: 800; }
+.wheel::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 2.8rem;
+  transform: translateY(-50%);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  pointer-events: none;
+}
 .shell.is-new { background: #213faf; }
 .shell.is-new .main { background: #213faf; color: white; }
 .shell.is-new .course-heading h1,
