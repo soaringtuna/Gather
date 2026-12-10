@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=21";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=16";
+} from "./model.js?v=23";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=18";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -226,6 +226,8 @@ function onGuideClick(event) {
   if (action === "guide-close" || (action === "guide-next" && step >= GUIDE_STEPS.length - 1)) {
     modalEl.close();
     modalEl.classList.remove("guide-dialog");
+    guideSettled = true;
+    tickHallWatch();
     return;
   }
   if (action === "guide-prev") showGuide(step - 1);
@@ -1611,7 +1613,7 @@ function paint(route, course) {
     }
     ensureTimerLoop();
     alignWheels();
-    ensureHallClock();
+    ensureHallWatch();
   });
 }
 
@@ -1818,7 +1820,7 @@ function shell(route, course, body) {
     ${header}
     <div class="main">
       ${capturing ? "" : `<div class="topbar">${title}${tabs}</div>`}
-      <div id="main" tabindex="-1">${body}</div>
+      <div id="main" tabindex="-1">${outBar(route)}${body}</div>
       ${legalLinks()}
     </div>
   </div>`;
@@ -2830,26 +2832,105 @@ async function toggleHall(course, studentId) {
   render();
 }
 
-let hallClock = 0;
+const HALL_PROMPT_WAIT = 20 * 60 * 1000;
+const hallPrompted = new Map();
+let hallWatch = 0;
+let hallPromptBusy = false;
+let guideSettled = false;
 
-function ensureHallClock() {
-  if (!document.querySelector("[data-out-at]")) {
-    clearInterval(hallClock);
-    hallClock = 0;
+function openPassRows() {
+  const rows = [];
+  for (const course of db.courses || []) {
+    for (const pass of coursePasses(course)) {
+      if (pass.inAt) continue;
+      const student = studentById(course, pass.studentId);
+      if (!student) continue;
+      rows.push({ course, pass, student });
+    }
+  }
+  return rows;
+}
+
+function outBar(route) {
+  const rows = openPassRows().filter((row) => route?.name !== "hall" || row.course.id !== route.courseId);
+  if (!rows.length) return "";
+  const chips = rows.map(({ course, pass, student }) => {
+    const other = course.id !== route?.courseId;
+    const label = t("{name} is out of {class} for {reason}, {time}", {
+      name: studentName(student),
+      class: course.code || course.name,
+      reason: t(hallReasonLabel(pass.reason)),
+      time: shortStay(pass.outAt),
+    });
+    return `<button type="button" class="out-chip" data-action="show-out" data-course="${esc(course.id)}" aria-label="${esc(label)}"><strong>${esc(studentName(student))}</strong><span>${esc(t(hallReasonLabel(pass.reason)))}</span>${other ? `<span>${esc(course.code || course.name)}</span>` : ""}<span data-out-at="${esc(pass.outAt)}">${esc(shortStay(pass.outAt))}</span></button>`;
+  }).join("");
+  return `<div class="out-bar" role="status" aria-label="${esc(t("Students out of class"))}">${chips}</div>`;
+}
+
+function refreshOutClocks() {
+  document.querySelectorAll("[data-out-at]").forEach((node) => {
+    node.textContent = shortStay(node.dataset.outAt);
+  });
+}
+
+function ensureHallWatch() {
+  refreshOutClocks();
+  if (!openPassRows().length) {
+    clearInterval(hallWatch);
+    hallWatch = 0;
     return;
   }
-  if (hallClock) return;
-  hallClock = setInterval(() => {
-    const nodes = document.querySelectorAll("[data-out-at]");
-    if (!nodes.length) {
-      clearInterval(hallClock);
-      hallClock = 0;
-      return;
-    }
-    nodes.forEach((node) => {
-      node.textContent = shortStay(node.dataset.outAt);
+  if (!hallWatch) hallWatch = setInterval(tickHallWatch, 1000);
+  tickHallWatch();
+}
+
+function tickHallWatch() {
+  const rows = openPassRows();
+  refreshOutClocks();
+  if (!rows.length) {
+    clearInterval(hallWatch);
+    hallWatch = 0;
+    return;
+  }
+  if (hallPromptBusy || modalEl.open || !guideSettled) return;
+  const now = Date.now();
+  const due = rows.find(({ pass }) => {
+    const elapsed = now - Date.parse(pass.outAt);
+    if (elapsed < HALL_PROMPT_WAIT) return false;
+    const asked = hallPrompted.get(pass.id) || 0;
+    return now - asked >= HALL_PROMPT_WAIT;
+  });
+  if (!due) return;
+  hallPromptBusy = true;
+  hallPrompted.set(due.pass.id, now);
+  askIfStillOut(due).finally(() => {
+    hallPromptBusy = false;
+  });
+}
+
+function askIfStillOut({ course, pass, student }) {
+  const name = studentName(student);
+  const time = formatStay(passSpan(pass));
+  const reason = t(hallReasonLabel(pass.reason));
+  const className = course.code || course.name;
+  const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Is {name} still out?", { name }))}</h2><p>${esc(t("{name} has been out of {class} for {time}. {reason}.", { name, class: className, time, reason }))}</p><p>${esc(t("If they are back, choose how long they were gone."))}</p><menu class="stack-menu"><button class="ghost" value="still" type="submit">${esc(t("Still out"))}</button>${options}<button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button></menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    let choice = "";
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        choice = button.value;
+      });
     });
-  }, 1000);
+    modalEl.addEventListener("close", () => {
+      const value = choice || modalEl.returnValue;
+      const keepOpen = !value || value === "still";
+      if (!keepOpen && !pass.inAt && (value === "now" || RETURN_ESTIMATES.some(([id]) => id === value))) finishHallReturn(course, pass, student, value);
+      resolve(value);
+    }, { once: true });
+  });
 }
 
 function hallReasonIcon(id) {
@@ -4047,12 +4128,12 @@ function renderStudent(course, student) {
     <section class="card summary-card day-calendar-card">
       <div class="calendar-pair">
         <div class="summary-calendar">
-          <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
           ${levelCalendar(summary.entries, studentName(student), student.id)}
+          <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
         </div>
         <div class="summary-calendar">
-          <p class="sub">${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
           ${hallCalendar(passesForStudent(course, student.id), studentName(student))}
+          <p class="sub">${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
         </div>
       </div>
     </section>
@@ -4075,19 +4156,6 @@ function renderStudent(course, student) {
       marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
     })}
     ${hallRecordSection(course, student)}
-    <section class="panel">
-      <h2>${esc(t("Current Average Level"))}</h2>
-      <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
-      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> ${esc(t("Use only entries since a checkpoint"))}</label>
-      ${mark.sinceSnapshot && sinceReady ? `<label class="field">${esc(t("Checkpoint"))}<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint for the average"))}">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(t(item.name))} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
-      <p class="readout" id="level-readout">${average == null ? esc(t("No levels recorded yet")) : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? esc(t("Record a curriculum or learning skill level before choosing one here.")) : esc(t("Average of the recorded curriculum and learning skill levels: {average} from {count}.", { average: average.toFixed(1), count: t(averaged.length === 1 ? "{count} entry" : "{count} entries", { count: averaged.length }) }))}${mark.sinceSnapshot && sinceCheckpoint ? ` ${esc(t("Entries after {name} on {date} are included.", { name: sinceCheckpoint.name, date: formatDate(sinceCheckpoint.date) }))}` : ""}</p>
-      <div class="level-row">${levelButtons}</div>
-      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>${esc(t("Below Level 1 · Under 50%"))}</button>
-      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
-      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">${esc(t("Use The Average"))}</button>` : ""}
-      <label class="field">${esc(t("Notes"))}<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
-    </section>
     <section class="panel checkpoint-panel">
       <h2>${esc(t("Checkpoints"))}</h2>
       <p class="sub">${esc(t("Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now."))}</p>
@@ -4100,6 +4168,19 @@ function renderStudent(course, student) {
       </div>
       ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
       ${checkpointList(mark.checkpoints)}
+    </section>
+    <section class="panel">
+      <h2>${esc(t("Current Average Level"))}</h2>
+      <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
+      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> ${esc(t("Use only entries since a checkpoint"))}</label>
+      ${mark.sinceSnapshot && sinceReady ? `<label class="field">${esc(t("Checkpoint"))}<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint for the average"))}">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(t(item.name))} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
+      <p class="readout" id="level-readout">${average == null ? esc(t("No levels recorded yet")) : esc(levelSummaryText(average))}</p>
+      <p class="sub">${average == null ? esc(t("Record a curriculum or learning skill level before choosing one here.")) : esc(t("Average of the recorded curriculum and learning skill levels: {average} from {count}.", { average: average.toFixed(1), count: t(averaged.length === 1 ? "{count} entry" : "{count} entries", { count: averaged.length }) }))}${mark.sinceSnapshot && sinceCheckpoint ? ` ${esc(t("Entries after {name} on {date} are included.", { name: sinceCheckpoint.name, date: formatDate(sinceCheckpoint.date) }))}` : ""}</p>
+      <div class="level-row">${levelButtons}</div>
+      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>${esc(t("Below Level 1 · Under 50%"))}</button>
+      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
+      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">${esc(t("Use The Average"))}</button>` : ""}
+      <label class="field">${esc(t("Notes"))}<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
     </section>
     <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">${esc(t("Clear All Entries"))}</button>
     <details class="card stack setup-fold entry-fold" data-entries="${esc(student.id)}"${ui.entriesOpen[student.id] ? " open" : ""}>
@@ -4209,7 +4290,9 @@ function renderSetup(course) {
         <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
       </select>
     </label>
-    <p class="sub">${esc(t("Choose English or French. French uses Canadian French for the app."))}</p>`);
+    <p class="sub">${esc(t("Choose English or French. French uses Canadian French for the app."))}</p>
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show the welcome tutorial"))}</label>
+    <p class="sub">${esc(t("Turn this on to see the tutorial again after it has been hidden."))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
@@ -4886,6 +4969,11 @@ async function onClick(event) {
   }
   if (action === "email-backup") return backupClassFiles();
   if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
+  if (action === "show-out") {
+    const next = courseById(target.dataset.course);
+    if (next) location.hash = hrefFor(next.id, "hall");
+    return;
+  }
   if (action === "hall-reason") {
     if (HALL_REASONS.some(([id]) => id === target.dataset.reason)) ui.hallReason = target.dataset.reason;
     render();
@@ -5776,6 +5864,15 @@ function onChange(event) {
     else render();
     return;
   }
+  if (target.id === "show-tutorial") {
+    if (target.checked) {
+      localStorage.removeItem(GUIDE_KEY);
+      showGuide(0);
+    } else {
+      localStorage.setItem(GUIDE_KEY, "1");
+    }
+    return;
+  }
   const route = parseRoute();
   const course = courseById(route.courseId);
   if (target.id === "entry-photo" && ui.capture) {
@@ -6514,12 +6611,15 @@ function start() {
   window.addEventListener("hashchange", () => render());
   window.addEventListener("resize", () => requestAnimationFrame(fitSeatTiles));
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && syncStatus === "pending") scheduleDriveSync();
+    if (document.visibilityState !== "visible") return;
+    if (syncStatus === "pending") scheduleDriveSync();
+    tickHallWatch();
   });
   const returningFromGoogle = googleAuthReturning();
   if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
   if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
+  else guideSettled = true;
   resumeGoogle();
 }
 
