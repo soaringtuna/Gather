@@ -1,3 +1,5 @@
+import { getLang } from "./i18n.js?v=3";
+
 export const LEVELS = [
   { id: "4", name: "Level 4", short: "4", min: 80, max: 100, midpoint: 90, band: "80–100%" },
   { id: "3", name: "Level 3", short: "3", min: 70, max: 79, midpoint: 75, band: "70–79%" },
@@ -10,9 +12,6 @@ export const KINDS = [
   { id: "conversation", label: "Conversation", chip: "Talk" },
   { id: "observation", label: "Observation", chip: "Saw" },
 ];
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function uid(prefix) {
   if (globalThis.crypto?.randomUUID) return `${prefix}-${crypto.randomUUID()}`;
@@ -28,7 +27,7 @@ export function formatDate(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
   const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(year, month - 1, day);
-  return `${WEEKDAYS[date.getDay()]}, ${MONTHS[month - 1]} ${day}`;
+  return new Intl.DateTimeFormat(getLang() === "fr" ? "fr-CA" : "en-CA", { weekday: "short", month: "short", day: "numeric" }).format(date);
 }
 
 export function levelById(id) {

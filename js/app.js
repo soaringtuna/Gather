@@ -21,7 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=5";
+} from "./model.js?v=8";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=3";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -113,7 +114,7 @@ function codeFromCourseSelect() {
 }
 
 function showToast(message) {
-  toastEl.textContent = message;
+  toastEl.textContent = t(message);
   toastEl.dataset.show = "true";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -134,7 +135,7 @@ const GUIDE_STEPS = [
   { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the CSV files", body: "In Setup, use Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", target: "#backup-panel" },
+  { title: "Back up the CSV files", body: "In Setup, open Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", fold: "backup", target: "#backup-panel" },
 ];
 
 function guideHidden() {
@@ -197,15 +198,15 @@ function showGuide(step = 0) {
   const last = index === GUIDE_STEPS.length - 1;
   modalEl.classList.add("guide-dialog");
   modalEl.innerHTML = `<div class="guide">
-    <p class="guide-step">Step ${index + 1} of ${GUIDE_STEPS.length}</p>
-    <h2>${esc(title)}</h2>
-    <p class="guide-body">${esc(body)}</p>
+    <p class="guide-step">${esc(t("Step {n} of {total}", { n: index + 1, total: GUIDE_STEPS.length }))}</p>
+    <h2>${esc(t(title))}</h2>
+    <p class="guide-body">${esc(t(body))}</p>
     <menu class="guide-actions">
-      <button type="button" class="ghost" data-action="guide-close">Close</button>
-      <button type="button" class="ghost" data-action="guide-prev" ${index === 0 ? "disabled" : ""}>Previous</button>
-      <button type="button" class="primary" data-action="guide-next">${last ? "Done" : "Next"}</button>
+      <button type="button" class="ghost" data-action="guide-close">${esc(t("Close"))}</button>
+      <button type="button" class="ghost" data-action="guide-prev" ${index === 0 ? "disabled" : ""}>${esc(t("Previous"))}</button>
+      <button type="button" class="primary" data-action="guide-next">${esc(t(last ? "Done" : "Next"))}</button>
     </menu>
-    <label class="check guide-hide"><input id="guide-hide" type="checkbox" ${guideHidden() ? "checked" : ""} /> Don't Show This Again</label>
+    <label class="check guide-hide"><input id="guide-hide" type="checkbox" ${guideHidden() ? "checked" : ""} /> ${esc(t("Don't Show This Again"))}</label>
   </div>`;
   modalEl.dataset.guideStep = String(index);
   if (!modalEl.open) modalEl.showModal();
@@ -238,9 +239,9 @@ function confirmAction(message, confirmLabel = "Delete") {
 
 function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
   modalEl.classList.remove("note-picker", "guide-dialog");
-  modalEl.innerHTML = `<form method="dialog">${title ? `<h2>${esc(title)}</h2>` : ""}${body}<menu>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
-    <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(confirmLabel)}</button>
+  modalEl.innerHTML = `<form method="dialog">${title ? `<h2>${esc(t(title))}</h2>` : ""}${body}<menu>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
+    <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(t(confirmLabel))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
@@ -250,10 +251,10 @@ function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
 
 function chooseNoteMode() {
   modalEl.classList.add("note-picker");
-  modalEl.innerHTML = `<form method="dialog"><h2>Add Note</h2><p>Write your own note, or choose a suggested comment for this course.</p><menu class="stack-menu">
-    <button class="primary" value="custom" type="submit">Custom</button>
-    <button class="primary" value="suggested" type="submit">Suggested</button>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Add Note"))}</h2><p>${esc(t("Write your own note, or choose a suggested comment for this course."))}</p><menu class="stack-menu">
+    <button class="primary" value="custom" type="submit">${esc(t("Custom"))}</button>
+    <button class="primary" value="suggested" type="submit">${esc(t("Suggested"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
@@ -585,7 +586,7 @@ async function offerSuggestedNotes(course) {
     return;
   }
   modalEl.classList.add("note-picker");
-  modalEl.innerHTML = `<form method="dialog"><h2>Suggested Notes</h2><p>Choose a detail about what you saw or heard. Each comment is under ten words.</p><menu class="stack-menu note-suggestions">
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Suggested Notes"))}</h2><p>${esc(t("Choose a detail about what you saw or heard. Each comment is under ten words."))}</p><menu class="stack-menu note-suggestions">
     ${notes.map((note, index) => `<button class="ghost" value="${index}" type="submit">${esc(note)}</button>`).join("")}
     <button class="ghost" value="custom" type="submit">Custom</button>
     <button class="ghost" value="cancel" type="submit">Cancel</button>
@@ -639,22 +640,18 @@ let syncStatus = localStorage.getItem("class-record-google-synced-at") ? "saved"
 function lastSyncText() {
   const stored = localStorage.getItem("class-record-google-synced-at");
   const time = stored ? new Date(stored) : null;
-  if (!time || Number.isNaN(time.getTime())) return "Saved: Not Yet";
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const hour24 = time.getHours();
-  const hour = hour24 % 12 || 12;
-  const minute = String(time.getMinutes()).padStart(2, "0");
-  const suffix = hour24 < 12 ? "am" : "pm";
-  return `Saved: ${months[time.getMonth()]} ${time.getDate()}, ${hour}:${minute}${suffix}`;
+  if (!time || Number.isNaN(time.getTime())) return t("Saved: Not Yet");
+  const when = new Intl.DateTimeFormat(getLang() === "fr" ? "fr-CA" : "en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(time);
+  return t("Saved: {when}", { when });
 }
 
 function paintSyncStatus() {
-  const label = {
+  const label = t({
     pending: "Sync Data. Changes are not on Google Drive yet.",
     syncing: "Syncing data",
     saved: "Sync Data. Saved to Google Drive.",
     error: "Sync Data. The last sync did not finish.",
-  }[syncStatus] || "Sync Data";
+  }[syncStatus] || "Sync Data");
   document.querySelectorAll(".sync-icon").forEach((button) => {
     button.classList.remove("is-pending", "is-syncing", "is-saved", "is-error");
     button.classList.add(`is-${syncStatus}`);
@@ -733,7 +730,7 @@ async function autoDriveSync({ prompt = false } = {}) {
     noteDriveSync();
     setSyncStatus("saved");
     if (savedClasses.added) render();
-    if (announce) showToast(`Class saved to ${folder.name}.`);
+    if (announce) showToast(t("Class saved to {name}.", { name: folder.name }));
   } catch (error) {
     if (syncGeneration === generation) setSyncStatus("error");
     else {
@@ -977,7 +974,7 @@ function knownSkill(course, id) {
 
 function skillChoices(course, selectedId) {
   return (course.learningSkills || [])
-    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(item.label || item.detail)}</option>`)
+    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(t(item.label || item.detail))}</option>`)
     .join("");
 }
 
@@ -988,7 +985,7 @@ function knownBehaviour(course, id) {
 
 function behaviourChoices(course, selectedId) {
   return (course.behaviourExpectations || [])
-    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(item.label)}</option>`)
+    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(t(item.label))}</option>`)
     .join("");
 }
 
@@ -1018,16 +1015,16 @@ function expectationMenu(course, selectedId) {
   const curriculum = curriculumFor(course);
   const items = loadedExpectations(course);
   const html = items
-    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(item.label || item.detail)}</option>`)
+    .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(t(item.label || item.detail))}</option>`)
     .join("");
   return { citation: course.curriculumCitation || curriculum.citation || "", html };
 }
 
 function chooseListMode(heading, detail, labels = {}) {
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(heading)}</h2><p>${esc(detail)}</p><menu class="stack-menu">
-    <button class="primary" value="replace" type="submit">${esc(labels.replace || "Replace Current Expectations")}</button>
-    <button class="primary" value="add" type="submit">${esc(labels.add || "Add To Existing List")}</button>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t(heading))}</h2><p>${esc(t(detail))}</p><menu class="stack-menu">
+    <button class="primary" value="replace" type="submit">${esc(t(labels.replace || "Replace Current Expectations"))}</button>
+    <button class="primary" value="add" type="submit">${esc(t(labels.add || "Add To Existing List"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
@@ -1045,11 +1042,11 @@ function chooseListMode(heading, detail, labels = {}) {
 }
 
 function chooseExpectationDepth(hasSpecific) {
-  const note = hasSpecific ? "" : `<p>Specific expectations are not available for this course code yet.</p>`;
-  modalEl.innerHTML = `<form method="dialog"><h2>Load Expectations</h2><p>Load just the overall expectations, or also include the specific expectations?</p>${note}<menu class="stack-menu">
-    <button class="primary" value="overall" type="submit">Overall Expectations</button>
-    <button class="primary" value="specific" type="submit" ${hasSpecific ? "" : "disabled"}>Overall And Specific Expectations</button>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  const note = hasSpecific ? "" : `<p>${esc(t("Specific expectations are not available for this course code yet."))}</p>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Load Expectations"))}</h2><p>${esc(t("Load just the overall expectations, or also include the specific expectations?"))}</p>${note}<menu class="stack-menu">
+    <button class="primary" value="overall" type="submit">${esc(t("Overall Expectations"))}</button>
+    <button class="primary" value="specific" type="submit" ${hasSpecific ? "" : "disabled"}>${esc(t("Overall And Specific Expectations"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
@@ -1161,8 +1158,9 @@ function expectationsFromLines(course, text) {
   const pool = loadedExpectations(course).map(expectationRecord);
   const used = new Set();
   return lines.map((label) => {
-    const found = pool.find((item) => !used.has(item.id) && item.label.toLowerCase() === label.toLowerCase());
-    if (!found) return { id: uid("exp"), label, detail: label, group: "" };
+    const source = sourceText(label);
+    const found = pool.find((item) => !used.has(item.id) && item.label.toLowerCase() === source.toLowerCase());
+    if (!found) return { id: uid("exp"), label: source, detail: source, group: "" };
     used.add(found.id);
     return found;
   });
@@ -1179,8 +1177,9 @@ function recordsFromLines(pool, text, newId) {
   const records = (pool || []).map(expectationRecord);
   const used = new Set();
   return lines.map((label) => {
-    const found = records.find((item) => !used.has(item.id) && item.label.toLowerCase() === label.toLowerCase());
-    if (!found) return { id: newId(), label, detail: label, group: "" };
+    const source = sourceText(label);
+    const found = records.find((item) => !used.has(item.id) && item.label.toLowerCase() === source.toLowerCase());
+    if (!found) return { id: newId(), label: source, detail: source, group: "" };
     used.add(found.id);
     return found;
   });
@@ -1245,14 +1244,14 @@ function curriculumLines(payload, includeSpecific) {
 function showCurriculumProgress() {
   let closedByApp = false;
   let cancelled = false;
-  modalEl.innerHTML = `<form method="dialog"><h2>Load Expectations</h2><p id="curriculum-progress-label">Finding the curriculum document</p><progress id="curriculum-progress" class="curriculum-progress" max="100" value="8"></progress><menu class="stack-menu"><button class="ghost" value="cancel" type="submit">Cancel</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Load Expectations"))}</h2><p id="curriculum-progress-label">${esc(t("Finding the curriculum document"))}</p><progress id="curriculum-progress" class="curriculum-progress" max="100" value="8"></progress><menu class="stack-menu"><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button></menu></form>`;
   const label = document.getElementById("curriculum-progress-label");
   const bar = document.getElementById("curriculum-progress");
   let value = 8;
   const timer = setInterval(() => {
     if (value < 90) value += value < 36 ? 5 : 1;
     if (bar) bar.value = value;
-    if (label && value > 30) label.textContent = "Reading the curriculum document";
+    if (label && value > 30) label.textContent = t("Reading the curriculum document");
   }, 250);
   modalEl.showModal();
   const cancelButton = modalEl.querySelector("button[value='cancel']");
@@ -1402,12 +1401,12 @@ function classDraft(courseId) {
 }
 
 function customExpectationOption(selected) {
-  return `<option value="custom" ${selected ? "selected" : ""}>Create Custom Expectation</option>`;
+  return `<option value="custom" ${selected ? "selected" : ""}>${esc(t("Create Custom Expectation"))}</option>`;
 }
 
 function customExpectationFields({ text, saveCustom, textId, checkId }) {
-  return `<label class="field" style="margin-top:10px">Custom Expectation<textarea id="${textId}" maxlength="400" placeholder="Describe Your Expectation Here.">${esc(text)}</textarea></label>
-    <label class="field check"><span><input id="${checkId}" type="checkbox" ${saveCustom ? "checked" : ""}/> Add This Custom Expectation To The List.</span></label>`;
+  return `<label class="field" style="margin-top:10px">${esc(t("Custom Expectation"))}<textarea id="${textId}" maxlength="400" placeholder="${esc(t("Describe Your Expectation Here."))}">${esc(text)}</textarea></label>
+    <label class="field check"><span><input id="${checkId}" type="checkbox" ${saveCustom ? "checked" : ""}/> ${esc(t("Add This Custom Expectation To The List."))}</span></label>`;
 }
 
 function ensureStarterCourse() {
@@ -1478,7 +1477,7 @@ function render() {
     paint(route, course);
   } catch (error) {
     console.error(error);
-    appEl.innerHTML = `${brandBanner()}<main class="main"><h1>Something Went Wrong</h1><p>${esc(error.message)}</p></main>`;
+    appEl.innerHTML = `${brandBanner()}<main class="main"><h1>${esc(t("Something Went Wrong"))}</h1><p>${esc(error.message)}</p></main>`;
   }
   if (activeId && active?.tagName !== "SELECT") {
     const next = document.getElementById(activeId);
@@ -1498,7 +1497,7 @@ function render() {
 
 function paint(route, course) {
   if (route.courseId && !course) {
-    appEl.innerHTML = shell(route, null, `<section class="card"><h1>That Course Is Not On This Device</h1><p><a href="#/">Back to courses</a></p></section>`);
+    appEl.innerHTML = shell(route, null, `<section class="card"><h1>${esc(t("That Course Is Not On This Device"))}</h1><p><a href="#/">${esc(t("Back to courses"))}</a></p></section>`);
     paintSyncStatus();
     return;
   }
@@ -1515,12 +1514,12 @@ function paint(route, course) {
     const student = studentById(course, route.studentId);
     body = student && ui.capture
       ? renderCapture(course, student)
-      : `<section class="card"><h1>That Entry Is Not Available</h1><p><a href="${hrefFor(course.id)}">Back to class</a></p></section>`;
+      : `<section class="card"><h1>${esc(t("That Entry Is Not Available"))}</h1><p><a href="${hrefFor(course.id)}">${esc(t("Back to class"))}</a></p></section>`;
   } else if (route.name === "student") {
     const student = studentById(course, route.studentId);
     body = student
       ? renderStudent(course, student)
-      : `<section class="card"><h1>That Student Is Not In This Course</h1><p><a href="${hrefFor(course.id, "roster")}">Back to the roster</a></p></section>`;
+      : `<section class="card"><h1>${esc(t("That Student Is Not In This Course"))}</h1><p><a href="${hrefFor(course.id, "roster")}">${esc(t("Back to the roster"))}</a></p></section>`;
   }
   const alignTiles = scrollTilesToTop && route.name === "class";
   const alignChooser = scrollChooser && route.name === "class";
@@ -1605,6 +1604,7 @@ const SETUP_TABS = [
   ["expectations", "Curriculum"],
   ["skills", "Learning Skills"],
   ["behaviour", "Behaviour"],
+  ["settings", "Settings"],
 ];
 
 function activeSetupTab() {
@@ -1725,22 +1725,22 @@ function classSwitcher(course) {
     })
     .join("");
   if (!db.courses.length) return "";
-  return `<div class="class-pick"><select id="class-switch" aria-label="Class">${options}</select></div>`;
+  return `<div class="class-pick"><select id="class-switch" aria-label="${esc(t("Class"))}">${options}</select></div>`;
 }
 
 function shell(route, course, body) {
   const capturing = route.name === "capture";
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
   const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
-  const heading = course ? "" : route.name === "new" ? "New Class" : route.name === "home" ? "Classes" : "";
+  const heading = course ? "" : route.name === "new" ? t("New Class") : route.name === "home" ? t("Classes") : "";
   const lede = course
     ? ""
     : route.name === "new"
-      ? "Search the course code (or a single keyword), then choose the course from the drop down. Expectations will come from that chosen curriculum."
+      ? t("Search the course code (or a single keyword), then choose the course from the drop down. Expectations will come from that chosen curriculum.")
       : db.courses.length
-        ? "Choose the active class above. Several classes can stay on this device."
+        ? t("Choose the active class above. Several classes can stay on this device.")
         : "";
-  const title = heading ? `<div class="course-heading"><h1>${heading}</h1>${lede ? `<p class="lede">${lede}</p>` : ""}</div>` : "";
+  const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
   const headerSync = course ? syncControl() : "";
   const header = switcher
@@ -1788,23 +1788,24 @@ function pageSwitch(course, route) {
   const items = pages
     .map(([page, label, tone]) => {
       const on = page === active[0];
-      return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-label="${label}" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}><span class="tab-icon">${tabIcon(page)}</span><span class="tab-label">${label}</span></a>`;
+      const name = t(label);
+      return `<a class="${tone}${on ? " is-active" : ""}" href="${course ? hrefFor(course.id, page) : `#/${page}`}" role="tab" aria-label="${esc(name)}" aria-selected="${on ? "true" : "false"}"${on ? ` aria-current="page"` : ""}><span class="tab-icon">${tabIcon(page)}</span><span class="tab-label">${esc(name)}</span></a>`;
     })
     .join("");
   const hint = active[0] === "class" && course && ui.entryMode === "multi"
-    ? `<p class="page-hint">Choose an expectation, then the students for this entry.</p>`
+    ? `<p class="page-hint">${esc(t("Choose an expectation, then the students for this entry."))}</p>`
     : "";
-  return `<nav class="tabs" aria-label="Course"><div class="page-tabs" role="tablist">${items}</div>${hint}</nav>`;
+  return `<nav class="tabs" aria-label="${esc(t("Course"))}"><div class="page-tabs" role="tablist">${items}</div>${hint}</nav>`;
 }
 
 function renderNoClass(page) {
-  const title = page === "roster" ? "Evidence" : "Collect";
-  return `<section class="card stack"><h1>${title}</h1><p>Go to Setup and create a class.</p><a class="primary setup-add" href="#/setup">Setup</a></section>`;
+  const title = page === "roster" ? t("Evidence") : t("Collect");
+  return `<section class="card stack"><h1>${esc(title)}</h1><p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="#/setup">${esc(t("Setup"))}</a></section>`;
 }
 
 function renderEmptySetup() {
   return `<div class="stack">
-    <section class="card stack"><p>Create a class to get started.</p><a class="primary setup-add" href="#/new">Create a New Class</a></section>
+    <section class="card stack"><p>${esc(t("Create a class to get started."))}</p><a class="primary setup-add" href="#/new">${esc(t("Create a New Class"))}</a></section>
     ${googlePanel()}
     ${backupPanel()}
   </div>`;
@@ -1941,57 +1942,57 @@ function activeTool() {
 
 function renderTools(course) {
   const students = course ? sortedStudents(course) : [];
-  const needClass = `<p>Go to Setup and create a class.</p><a class="primary setup-add" href="${course ? hrefFor(course.id, "setup") : "#/setup"}">Setup</a>`;
+  const needClass = `<p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="${course ? hrefFor(course.id, "setup") : "#/setup"}">${esc(t("Setup"))}</a>`;
   const pickerBody = !course
     ? needClass
     : !students.length
-      ? `<p>Add students in Setup, then pick from the list.</p>`
-      : `<button type="button" class="tool-stage${tools.lastStudent ? " is-landed" : ""}" data-action="pick-student" aria-live="polite"><p class="tool-kicker">Student</p><p class="tool-name" id="student-spin">${esc(tools.lastStudent || "Select Student")}</p></button>
+      ? `<p>${esc(t("Add students in Setup, then pick from the list."))}</p>`
+      : `<button type="button" class="tool-stage${tools.lastStudent ? " is-landed" : ""}" data-action="pick-student" aria-live="polite"><p class="tool-kicker">${esc(t("Student"))}</p><p class="tool-name" id="student-spin">${esc(tools.lastStudent || t("Select Student"))}</p></button>
         <div class="picker-names">${students.map((student) => `<span class="${tools.pickedIds.includes(student.id) ? "is-picked" : ""}">${esc(studentName(student))}</span>`).join("")}</div>
-        <button type="button" class="ghost full-button" data-action="reset-student-picks">Start Over</button>
-        <p class="sub">${tools.pickedIds.length} of ${students.length} picked this round.</p>`;
+        <button type="button" class="ghost full-button" data-action="reset-student-picks">${esc(t("Start Over"))}</button>
+        <p class="sub">${esc(t("{picked} of {total} picked this round.", { picked: tools.pickedIds.length, total: students.length }))}</p>`;
   const liveGroups = tools.groups
     .map((ids) => ids.map((id) => studentById(course, id)).filter(Boolean))
     .filter((group) => group.length);
   const groupBody = !course
     ? needClass
     : !students.length
-      ? `<p>Add students in Setup, then make groups.</p>`
+      ? `<p>${esc(t("Add students in Setup, then make groups."))}</p>`
       : `<div class="group-choice">
-          <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> Number of Groups</label>
-          <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> Students in a Group</label>
+          <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> ${esc(t("Number of Groups"))}</label>
+          <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> ${esc(t("Students in a Group"))}</label>
         </div>
-        <label class="field">${tools.groupMode === "size" ? "Students in a Group" : "Number of Groups"}<input id="group-count" type="number" min="${tools.groupMode === "size" ? 1 : 2}" max="${students.length}" step="1" value="${tools.groupMode === "size" ? tools.groupSize : tools.groupCount}" /></label>
-        <button type="button" class="primary full-button" data-action="make-groups">Make Groups</button>
-        ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>Group ${index + 1}</h3><ul>${group.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></article>`).join("")}</div>
-        <div class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">Group</p><p class="tool-name" id="group-spin">${tools.pickedGroup >= 0 ? `Group ${tools.pickedGroup + 1}` : "Pick a group"}</p></div>
-        <button type="button" class="primary full-button" data-action="pick-group">Pick a Group</button>` : `<p class="sub">Make groups, then pick one at random.</p>`}`;
+        <label class="field">${esc(t(tools.groupMode === "size" ? "Students in a Group" : "Number of Groups"))}<input id="group-count" type="number" min="${tools.groupMode === "size" ? 1 : 2}" max="${students.length}" step="1" value="${tools.groupMode === "size" ? tools.groupSize : tools.groupCount}" /></label>
+        <button type="button" class="primary full-button" data-action="make-groups">${esc(t("Make Groups"))}</button>
+        ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>${esc(t("Group {n}", { n: index + 1 }))}</h3><ul>${group.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></article>`).join("")}</div>
+        <div class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></div>
+        <button type="button" class="primary full-button" data-action="pick-group">${esc(t("Pick a Group"))}</button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}`;
   const timerMinutes = Math.floor(tools.timerSet / 60);
   const timerSeconds = tools.timerSet % 60;
-  const timerBody = `<div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${label}</button>`).join("")}</div>
+  const timerBody = `<div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
     <div class="row">
-      <label class="field">Minutes<input id="timer-minutes" type="number" min="0" max="180" step="1" value="${timerMinutes}" /></label>
-      <label class="field">Seconds<input id="timer-seconds" type="number" min="0" max="59" step="1" value="${timerSeconds}" /></label>
+      <label class="field">${esc(t("Minutes"))}<input id="timer-minutes" type="number" min="0" max="180" step="1" value="${timerMinutes}" /></label>
+      <label class="field">${esc(t("Seconds"))}<input id="timer-seconds" type="number" min="0" max="59" step="1" value="${timerSeconds}" /></label>
     </div>
-    <button type="button" class="ghost full-button" data-action="set-custom-timer">Set Custom Time</button>
-    <div class="tool-stage${tools.timerDone ? " is-done" : ""}" aria-live="polite"><p class="tool-kicker">${tools.timerDone ? "Time is up" : "Timer"}</p><p class="tool-name" id="tool-timer">${clockText(timerRemaining())}</p></div>
-    <button type="button" class="primary full-button" id="timer-toggle" data-action="toggle-timer">${tools.timerRunning ? "Pause" : "Start"}</button>
-    <button type="button" class="ghost full-button" data-action="reset-timer">Reset</button>`;
+    <button type="button" class="ghost full-button" data-action="set-custom-timer">${esc(t("Set Custom Time"))}</button>
+    <div class="tool-stage${tools.timerDone ? " is-done" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t(tools.timerDone ? "Time is up" : "Timer"))}</p><p class="tool-name" id="tool-timer">${clockText(timerRemaining())}</p></div>
+    <button type="button" class="primary full-button" id="timer-toggle" data-action="toggle-timer">${esc(t(tools.timerRunning ? "Pause" : "Start"))}</button>
+    <button type="button" class="ghost full-button" data-action="reset-timer">${esc(t("Reset"))}</button>`;
   const numberBody = `<div class="row">
-      <label class="field">From<input id="number-min" type="number" step="1" value="${tools.numberMin}" /></label>
-      <label class="field">To<input id="number-max" type="number" step="1" value="${tools.numberMax}" /></label>
+      <label class="field">${esc(t("From"))}<input id="number-min" type="number" step="1" value="${tools.numberMin}" /></label>
+      <label class="field">${esc(t("To"))}<input id="number-max" type="number" step="1" value="${tools.numberMax}" /></label>
     </div>
-    <div class="tool-stage${tools.number !== "" ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">Number</p><p class="tool-name" id="number-spin">${esc(tools.number === "" ? "Pick a number" : String(tools.number))}</p></div>
-    <button type="button" class="primary full-button" data-action="pick-number">Pick a Number</button>`;
-  const wordBody = `<label class="field">Topic<input id="word-topic" type="text" value="${esc(tools.wordTopic)}" placeholder="Leave blank, or type any topic" /></label>
-    <p class="sub">Leave this blank for any dictionary word, or type a topic such as animal, castle, or science.</p>
-    <div class="tool-stage${tools.word ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">Word</p><p class="tool-name" id="word-spin">${esc(tools.word || "Pick a word")}</p></div>
-    <button type="button" class="primary full-button" data-action="pick-word">Pick a Word</button>`;
+    <div class="tool-stage${tools.number !== "" ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Number"))}</p><p class="tool-name" id="number-spin">${esc(tools.number === "" ? t("Pick a number") : String(tools.number))}</p></div>
+    <button type="button" class="primary full-button" data-action="pick-number">${esc(t("Pick a Number"))}</button>`;
+  const wordBody = `<label class="field">${esc(t("Topic"))}<input id="word-topic" type="text" value="${esc(tools.wordTopic)}" placeholder="${esc(t("Leave blank, or type any topic"))}" /></label>
+    <p class="sub">${esc(t("Leave this blank for any dictionary word, or type a topic such as animal, castle, or science."))}</p>
+    <div class="tool-stage${tools.word ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Word"))}</p><p class="tool-name" id="word-spin">${esc(tools.word || t("Pick a word"))}</p></div>
+    <button type="button" class="primary full-button" data-action="pick-word">${esc(t("Pick a Word"))}</button>`;
   const active = activeTool();
   const bodies = { picker: pickerBody, groups: groupBody, timers: timerBody, number: numberBody, word: wordBody };
-  const tabs = TOOL_TABS.map(([id, label]) => `<button type="button" class="setup-tab tool-tab${id === active ? " is-active" : ""}" role="tab" aria-selected="${id === active ? "true" : "false"}" data-action="tool-tab" data-tab="${id}">${label}</button>`).join("");
+  const tabs = TOOL_TABS.map(([id, label]) => `<button type="button" class="setup-tab tool-tab${id === active ? " is-active" : ""}" role="tab" aria-selected="${id === active ? "true" : "false"}" data-action="tool-tab" data-tab="${id}">${esc(t(label))}</button>`).join("");
   const panels = TOOL_TABS.map(([id]) => `<div class="tool-panel" role="tabpanel" data-tool="${id}"${id === active ? "" : " hidden"}>${bodies[id]}</div>`).join("");
-  return `<div class="setup-switch tool-switch"><div class="setup-tabs tool-tabs" role="tablist" aria-label="Tools">${tabs}</div>${panels}</div>`;
+  return `<div class="setup-switch tool-switch"><div class="setup-tabs tool-tabs" role="tablist" aria-label="${esc(t("Tools"))}">${tabs}</div>${panels}</div>`;
 }
 
 const GENERAL_WORDS = ["river", "garden", "bridge", "market", "window", "forest", "pencil", "circle", "silver", "journey", "candle", "harbor", "puzzle", "meadow", "lantern", "compass", "orchard", "marble", "thunder", "village", "beacon", "harvest", "mirror", "summit", "canvas", "pebble", "voyage", "library", "shadow", "anchor"];
@@ -2166,9 +2167,9 @@ async function pickRandomWord() {
 
 function renderHome() {
   if (!db.courses.length) {
-    return `<section class="card"><p>Start by adding a class.</p><p><a class="primary" href="#/new" style="display:inline-block;text-decoration:none">Create A Class</a></p></section>`;
+    return `<section class="card"><p>${esc(t("Start by adding a class."))}</p><p><a class="primary" href="#/new" style="display:inline-block;text-decoration:none">${esc(t("Create A Class"))}</a></p></section>`;
   }
-  return `<section class="card"><h2>Choose A Class</h2><p>Use the active class list at the top. Each class keeps its own students, seating plan, and entries.</p></section>`;
+  return `<section class="card"><h2>${esc(t("Choose A Class"))}</h2><p>${esc(t("Use the active class list at the top. Each class keeps its own students, seating plan, and entries."))}</p></section>`;
 }
 
 function courseChoiceLabel(code) {
@@ -2178,8 +2179,8 @@ function courseChoiceLabel(code) {
 
 function courseCodeFields(selected) {
   const shown = ui.codeQuery || courseChoiceLabel(selected) || selected || "";
-  return `<label class="field span-2 course-search">Search For Courses
-      <input id="code-search" type="search" value="${esc(shown)}" placeholder="Enter course code, or single keyword." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="course-results" />
+    return `<label class="field span-2 course-search">${esc(t("Search For Courses"))}
+      <input id="code-search" type="search" value="${esc(shown)}" placeholder="${esc(t("Enter course code, or single keyword."))}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="course-results" />
       <input id="course-code" name="code" type="hidden" value="${esc(selected || "")}" />
       <ul id="course-results" class="course-results" role="listbox" hidden></ul>
     </label>`;
@@ -2291,7 +2292,7 @@ function periodField(value) {
     ["4", "Period 4"],
     ["5", "Period 5"],
   ];
-  return `<label class="field">Period<select name="period">${options.map(([period, label]) => `<option value="${period}" ${current === period ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
+  return `<label class="field">${esc(t("Period"))}<select name="period">${options.map(([period, label]) => `<option value="${period}" ${current === period ? "selected" : ""}>${esc(t(label))}</option>`).join("")}</select></label>`;
 }
 
 function gradeOptions(selected) {
@@ -2309,13 +2310,13 @@ function renderNewCourse() {
   const catalogue = findOntarioCourse(selected);
   return `<form class="card form-grid" data-action="create-course">
     ${courseCodeFields(selected)}
-    <label class="field span-2">Course Title<input name="name" type="text" required value="${esc(catalogue?.title || "")}" placeholder="English" /></label>
+    <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" required value="${esc(catalogue?.title || "")}" placeholder="${esc(t("English"))}" /></label>
     <div class="class-meta span-2">
-      <label class="field">Grade<select name="grade">${gradeOptions(catalogue?.grade ?? 10)}</select></label>
-      <label class="field">Semester<input name="semester" type="text" value="Semester 1, 2026–27" /></label>
+      <label class="field">${esc(t("Grade"))}<select name="grade">${gradeOptions(catalogue?.grade ?? 10)}</select></label>
+      <label class="field">${esc(t("Semester"))}<input name="semester" type="text" value="Semester 1, 2026–27" /></label>
       ${periodField("")}
     </div>
-    <div class="span-2 form-actions"><a class="ghost" href="${esc(newClassCancelHref())}">Cancel</a><button class="primary" type="submit">Create Class</button></div>
+    <div class="span-2 form-actions"><a class="ghost" href="${esc(newClassCancelHref())}">${esc(t("Cancel"))}</a><button class="primary" type="submit">${esc(t("Create Class"))}</button></div>
   </form>`;
 }
 
@@ -2393,7 +2394,7 @@ function entryModeIcon(mode) {
 
 function entryModeTabs(mode) {
   const tabs = [["single", "Single"], ["multi", "Multiple"]];
-  return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="Entry mode">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${entryModeIcon(id)}<span>${label}</span></button>`).join("")}</div>`;
+  return `<div class="setup-tabs entry-tabs" role="tablist" aria-label="${esc(t("Entry mode"))}">${tabs.map(([id, label]) => `<button type="button" class="setup-tab entry-mode${id === mode ? " is-active" : ""}" role="tab" aria-selected="${id === mode ? "true" : "false"}" data-action="entry-mode" data-mode="${id}">${entryModeIcon(id)}<span>${esc(t(label))}</span></button>`).join("")}</div>`;
 }
 
 function expectKind(course) {
@@ -2414,21 +2415,21 @@ function entryDetailsFields(course) {
   const expectationOptions = expectationMenu(course, focusId);
   const draft = classDraft(course.id);
   const menus = {
-    curriculum: `<option value="">Choose a Curriculum Expectation</option>${expectationOptions.html}${customExpectationOption(focusId === "custom")}`,
-    skill: `<option value="">Choose a Learning Skill Expectation</option>${skillChoices(course, skillFocusId)}`,
-    behaviour: `<option value="">Choose A Behaviour Expectation</option>${behaviourChoices(course, behaviourFocusId)}`,
+    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions.html}${customExpectationOption(focusId === "custom")}`,
+    skill: `<option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>${skillChoices(course, skillFocusId)}`,
+    behaviour: `<option value="">${esc(t("Choose A Behaviour Expectation"))}</option>${behaviourChoices(course, behaviourFocusId)}`,
   };
   const labels = { curriculum: "Curriculum Expectation", skill: "Learning Skill Expectation", behaviour: "Behaviour Expectation" };
   const types = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
   return `<div class="class-focus">
-    <label class="field"><input id="class-topic" type="text" placeholder="Current Class Topic (Optional)" aria-label="Topic" value="${esc(session?.topic || "")}" /></label>
-    <label class="field"><input id="class-date" type="date" aria-label="Class Date" value="${esc(ui.date)}" /></label>
-    <div class="expect-kind-row" role="group" aria-label="Expectation type">${types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="expect-kind" data-kind="${id}" aria-pressed="${kind === id ? "true" : "false"}">${label}</button>`).join("")}</div>
-    <label class="field"><select id="focus-expectation" aria-label="${labels[kind]}">${menus[kind]}</select></label>
+    <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Current Class Topic (Optional)"))}" aria-label="${esc(t("Topic"))}" value="${esc(session?.topic || "")}" /></label>
+    <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
+    <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="expect-kind" data-kind="${id}" aria-pressed="${kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>
+    <label class="field"><select id="focus-expectation" aria-label="${esc(t(labels[kind]))}">${menus[kind]}</select></label>
     ${kind === "curriculum" && focusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
     ${kind === "curriculum" ? `<div class="doc-note">
-      <p class="doc-title">Active Curriculum Document</p>
-      <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : "This course code does not have a curriculum list loaded yet. Add expectations in Setup."}</p>
+      <p class="doc-title">${esc(t("Active Curriculum Document"))}</p>
+      <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : esc(t("This course code does not have a curriculum list loaded yet. Add expectations in Setup."))}</p>
     </div>` : ""}
   </div>`;
 }
@@ -2440,7 +2441,7 @@ function seatLockIcon(locked) {
 }
 
 function seatLockButton(locked) {
-  const label = locked ? "Unlock Seats" : "Lock Seats";
+  const label = t(locked ? "Unlock Seats" : "Lock Seats");
   return `<button type="button" class="ghost seat-lock" data-action="toggle-seat-lock" aria-pressed="${locked ? "true" : "false"}" aria-label="${label}">${seatLockIcon(locked)}</button>`;
 }
 
@@ -2452,9 +2453,10 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
       const weekly = weeklyEntryCount(course, student.id, weekStart);
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
       const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
-      const progress = target ? `, ${weekly} of ${target} observations toward the weekly goal` : "";
+      const progress = target ? t(", {weekly} of {target} observations toward the weekly goal", { weekly, target }) : "";
       const chosen = picked.has(student.id);
-      const label = `${studentName(student)}, ${weekly} this week, ${total} total${progress}${picking ? (chosen ? ", selected" : ", not selected") : ""}`;
+      const extra = `${progress}${picking ? t(chosen ? ", selected" : ", not selected") : ""}`;
+      const label = t("{name}, {weekly} this week, {total} total{extra}", { name: studentName(student), weekly, total, extra });
       const face = picking
         ? `<button type="button" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${chosen ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`
         : `<a href="${captureHref(course.id, student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></a>`;
@@ -2470,39 +2472,39 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
     })
     .join("");
   const seatNote = [
-    picking ? `${picked.size} ${picked.size === 1 ? "student" : "students"} selected.` : "",
-    course.seatLocked ? "" : "Drag tiles to rearrange them.",
+    picking ? t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }) : "",
+    course.seatLocked ? "" : t("Drag tiles to rearrange them."),
   ].filter(Boolean).join(" ");
   const tileBlock = course.students.length
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div>${seatNote ? `<p class="sub seat-note">${seatNote}</p>` : ""}`
-    : `<p>Add your student to the list in Setup.</p>`;
-  const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">Select All</button><button type="button" class="ghost" data-action="multi-clear">Clear</button>` : "";
-  const tapNote = `<p class="tap-note">${picking ? "Tap a tile to include that student." : "Tap a tile to add entry."}</p>`;
+    : `<p>${esc(t("Add your student to the list in Setup."))}</p>`;
+  const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">${esc(t("Select All"))}</button><button type="button" class="ghost" data-action="multi-clear">${esc(t("Clear"))}</button>` : "";
+  const tapNote = `<p class="tap-note">${esc(t(picking ? "Tap a tile to include that student." : "Tap a tile to add entry."))}</p>`;
   const seatControls = `<div class="row seats-row">
-        <label class="field">Cols<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
-        <label class="field">Rows<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
+        <label class="field">${esc(t("Cols"))}<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
+        <label class="field">${esc(t("Rows"))}<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
         ${pickButtons}
       </div>`;
   return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
       <div class="panel-head">
-        <h2>STUDENT LIST</h2>
+        <h2>${esc(t("STUDENT LIST"))}</h2>
         <div class="panel-actions">
           ${seatLockButton(course.seatLocked)}
-          <button type="button" class="ghost" data-action="toggle-student-view">${listView ? "TILE VIEW" : "LIST VIEW"}</button>
+          <button type="button" class="ghost" data-action="toggle-student-view">${esc(t(listView ? "TILE VIEW" : "LIST VIEW"))}</button>
         </div>
       </div>
       ${listView
         ? (course.students.length
-          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> Sort List Fewest Entries First</label>${pickButtons}</div>
+          ? `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>${pickButtons}</div>
           ${picking
-            ? `<div class="multi-checks" role="group" aria-label="Students for this entry">${listViewStudents(course).map((student) => {
+            ? `<div class="multi-checks" role="group" aria-label="${esc(t("Students for this entry"))}">${listViewStudents(course).map((student) => {
                 const name = studentName(student);
                 const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
                 const chosen = picked.has(student.id);
                 return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
               }).join("")}</div>`
-            : `<label class="field">Student<select id="student-list-pick"><option value="">Choose A Student</option>${studentOptions}</select></label>`}`
-          : `<p>Add your student to the list in Setup.</p>`)
+            : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`
+          : `<p>${esc(t("Add your student to the list in Setup."))}</p>`)
         : `${tapNote}${tileBlock}${seatControls}`}
     </section>`;
 }
@@ -2515,20 +2517,20 @@ function renderClass(course) {
   if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
   const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
   const details = `<section class="panel entry-panel${mode === "multi" ? " is-multi" : ""}">
-      <h2>NEW ENTRY DETAILS</h2>
+      <h2>${esc(t("NEW ENTRY DETAILS"))}</h2>
       ${entryDetailsFields(course)}
       ${mode === "multi" ? multiEntryPanel(course) : ""}
     </section>`;
   const goals = `<section class="panel week-plan">
-      <h2>DATA COLLECTION GOALS</h2>
-      <label class="field week-date">Week Of<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
+      <h2>${esc(t("DATA COLLECTION GOALS"))}</h2>
+      <label class="field week-date">${esc(t("Week Of"))}<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
       <div class="goal-block">
-        <p class="goal-label" id="weekly-goal-label">Observations per student</p>
+        <p class="goal-label" id="weekly-goal-label">${esc(t("Observations per student"))}</p>
         <div class="goal-picks" role="group" aria-labelledby="weekly-goal-label">
           ${[0, 1, 2, 3, 4, 5].map((count) => `<button type="button" class="goal-pick${count === target ? " is-selected" : ""}" data-action="set-weekly" data-count="${count}" aria-pressed="${count === target ? "true" : "false"}">${count}</button>`).join("")}
         </div>
       </div>
-      <p class="week-note">${target ? `Each tile turns yellow until the student has ${target} observation${target === 1 ? "" : "s"} this week, then green.` : "Choose your goal for number of entries per student for the week."}</p>
+      <p class="week-note">${esc(target ? t(target === 1 ? "Each tile turns yellow until the student has {count} observation this week, then green." : "Each tile turns yellow until the student has {count} observations this week, then green.", { count: target }) : t("Choose your goal for number of entries per student for the week."))}</p>
     </section>`;
   const body = mode === "multi" ? `${seatPlan}${details}` : `${seatPlan}${details}${goals}`;
   return `<div class="stack class-page">
@@ -2543,7 +2545,7 @@ function renderClass(course) {
 function percentSlider({ id, min, max, value, disabled, attrs = "", readoutId = "", readout = "" }) {
   const low = Number(min);
   const high = Number(max);
-  return `<div class="percent-row"><label class="field">Percentage<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="Percentage" /></label><span class="percent-now"${readoutId ? ` id="${readoutId}"` : ""}>${esc(readout)}</span></div>`;
+  return `<div class="percent-row"><label class="field">${esc(t("Percentage"))}<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="${esc(t("Percentage"))}" /></label><span class="percent-now"${readoutId ? ` id="${readoutId}"` : ""}>${esc(readout)}</span></div>`;
 }
 
 function multiEntryPanel(course) {
@@ -2557,18 +2559,18 @@ function multiEntryPanel(course) {
     ? Math.min(chosen.max, Math.max(chosen.min, Math.round(Number(ui.multi.percent ?? chosen.midpoint))))
     : 0;
   return `<div class="multi-box">
-    <p class="sub">${picked.size} ${picked.size === 1 ? "student" : "students"} selected.</p>
+    <p class="sub">${esc(t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }))}</p>
     <div class="kind-row">
-      ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${kind.label}</button>`).join("")}
+      ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${esc(t(kind.label))}</button>`).join("")}
     </div>
-    <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">&lt; Level 1</button></div>
+    <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">${esc(t("< Level 1"))}</button></div>
     ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen, readoutId: "multi-percent-readout", readout: chosen ? `${percent}%` : "" })}
-    <button type="button" class="primary full-button" data-action="multi-review">Submit Entries</button>
+    <button type="button" class="primary full-button" data-action="multi-review">${esc(t("Submit Entries"))}</button>
   </div>`;
 }
 
 function studentFirstName(student) {
-  return (student?.preferredName || student?.firstName || "").trim() || "Student";
+  return (student?.preferredName || student?.firstName || "").trim() || t("Student");
 }
 
 function classEntrySource(course) {
@@ -2623,7 +2625,7 @@ function entryPreview(course, source) {
 
 function sampleBanner(course) {
   if (!course.sample) return "";
-  return `<aside class="banner"><p><strong>Sample class.</strong> The students are fictional. Remove it before you record a real class on this device.</p><button type="button" class="ghost noprint" data-action="delete-course">Remove Sample</button></aside>`;
+  return `<aside class="banner"><p><strong>${esc(t("Sample class."))}</strong> ${esc(t("The students are fictional. Remove it before you record a real class on this device."))}</p><button type="button" class="ghost noprint" data-action="delete-course">${esc(t("Remove Sample"))}</button></aside>`;
 }
 
 function evidenceRecord(course, entry) {
@@ -2657,39 +2659,39 @@ function expectationGroups(entries) {
 function evidenceSection({ title, entries, note, empty, extras = "", marks = "" }) {
   const { byLevel, counts } = evidenceLevelCounts(entries);
   const groups = expectationGroups(entries)
-    .map((item) => `<li><strong>${esc(item.label)}</strong> · ${item.count} ${item.count === 1 ? "entry" : "entries"}</li>`)
+    .map((item) => `<li><strong>${esc(t(item.label))}</strong> · ${esc(t(item.count === 1 ? "{count} entry" : "{count} entries", { count: item.count }))}</li>`)
     .join("");
   const tally = marks
     ? `<div class="tally student-tally behaviour-marks">${marks}</div>`
     : `<div class="tally student-tally">${levelCountTiles(byLevel, extras)}</div>`;
-  const summary = marks ? "" : `<p>${counts.conversation} conversations and ${counts.observation} observations. ${note}</p>`;
+  const summary = marks ? "" : `<p>${esc(t("{talk} conversations and {saw} observations. {note}", { talk: counts.conversation, saw: counts.observation, note: t(note) }))}</p>`;
   return `<section class="card">
-    <h2>${esc(title)}</h2>
+    <h2>${esc(t(title))}</h2>
     ${tally}
     ${summary}
-    ${groups ? `<ul>${groups}</ul>` : `<p class="sub">${esc(empty)}</p>`}
-    ${entries.length ? `<p class="sub">Each point is one entry. The vertical axis is the level, and 0 is below Level 1.</p>${levelScatter(entries)}` : ""}
+    ${groups ? `<ul>${groups}</ul>` : `<p class="sub">${esc(t(empty))}</p>`}
+    ${entries.length ? `<p class="sub">${esc(t("Each point is one entry. The vertical axis is the level, and 0 is below Level 1."))}</p>${levelScatter(entries)}` : ""}
   </section>`;
 }
 
 function entryCard(course, entry) {
   const student = studentById(course, entry.studentId);
   const level = levelById(entry.level);
-  const recordLabel = evidenceRecord(course, entry) === "behaviour" ? "Behaviour" : evidenceRecord(course, entry) === "skill" ? "Learning Skill" : "Curriculum";
-  const kindLabel = `${kindById(entry.kind).label} · ${recordLabel}`;
+  const recordLabel = evidenceRecord(course, entry) === "behaviour" ? t("Behaviour") : evidenceRecord(course, entry) === "skill" ? t("Learning Skill") : t("Curriculum");
+  const kindLabel = `${t(kindById(entry.kind).label)} · ${recordLabel}`;
   return `<article class="entry">
     <header>
-      <strong>${esc(student ? studentName(student) : "Student")} · ${esc(kindLabel)}</strong>
-      <span class="mini lv-${esc(entry.level)}">${esc(level ? level.name : "Level")} · ${esc(entry.percent)}%</span>
+      <strong>${esc(student ? studentName(student) : t("Student"))} · ${esc(kindLabel)}</strong>
+      <span class="mini lv-${esc(entry.level)}">${esc(level ? t(level.name) : t("Level"))} · ${esc(entry.percent)}%</span>
     </header>
-    <div>${esc(entry.expectationLabel)}</div>
+    <div>${esc(t(entry.expectationLabel))}</div>
     <div class="sub">${esc(formatDate(entry.date))}</div>
     ${entry.note ? `<p class="note">${esc(entry.note)}</p>` : ""}
-    ${photoSrc(entry.photo) ? `<img class="entry-photo" alt="Photo For This Entry" src="${entry.photo}" />` : ""}
+    ${photoSrc(entry.photo) ? `<img class="entry-photo" alt="${esc(t("Photo For This Entry"))}" src="${entry.photo}" />` : ""}
     ${audioSrc(entry.audio) ? `<audio class="entry-audio" controls src="${esc(entry.audio)}"></audio>` : ""}
     <div class="row noprint">
-      <a class="ghost" style="text-decoration:none" href="${captureHref(course.id, entry.studentId, entry.id, "student")}">Edit</a>
-      <button type="button" class="text-button" data-action="delete-entry" data-entry="${esc(entry.id)}">Delete</button>
+      <a class="ghost" style="text-decoration:none" href="${captureHref(course.id, entry.studentId, entry.id, "student")}">${esc(t("Edit"))}</a>
+      <button type="button" class="text-button" data-action="delete-entry" data-entry="${esc(entry.id)}">${esc(t("Delete"))}</button>
     </div>
   </article>`;
 }
@@ -2767,9 +2769,9 @@ function entrySaveLabel(course, capture) {
   const name = student ? studentName(student) : "";
   const forName = name ? ` for ${name}` : "";
   const expectationOk = Boolean(course && capture && expectationReady(course, capture));
-  if (capture?.touched && expectationOk) return `Save Entry${forName}`;
-  if (expectationOk) return `Choose Level To Save Entry${forName}`;
-  return "No Expectation Selected";
+  if (capture?.touched && expectationOk) return name ? t("Save Entry for {name}", { name }) : t("Save Entry");
+  if (expectationOk) return name ? t("Choose Level To Save Entry for {name}", { name }) : t("Choose Level To Save Entry");
+  return t("No Expectation Selected");
 }
 
 function renderCapture(course, student) {
@@ -2797,13 +2799,13 @@ function renderCapture(course, student) {
     <h1>${esc(studentName(student))}</h1>
     <section>
       <div class="kind-row">
-        ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="pick-kind" data-kind="${kind.id}" aria-pressed="${capture.kind === kind.id}">${kind.label}</button>`).join("")}
+        ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="pick-kind" data-kind="${kind.id}" aria-pressed="${capture.kind === kind.id}">${esc(t(kind.label))}</button>`).join("")}
       </div>
     </section>
     <section class="capture-expectations">
-      <label class="field">Assessment Expectation
-        <select id="expectation-select" aria-label="Assessment Expectation">
-          <option value="">Choose a Curriculum Expectation</option>
+      <label class="field">${esc(t("Assessment Expectation"))}
+        <select id="expectation-select" aria-label="${esc(t("Assessment Expectation"))}">
+          <option value="">${esc(t("Choose a Curriculum Expectation"))}</option>
           ${expectationOptions.html}
           ${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}
         </select>
@@ -2813,33 +2815,33 @@ function renderCapture(course, student) {
         : userWritten
           ? `<label class="field">Custom Expectation<textarea id="custom-expectation" maxlength="400">${esc(capture.customText || selected.detail || selected.label)}</textarea></label>`
           : ""}
-      <label class="field">Learning Skill Expectation
-        <select id="skill-select" aria-label="Learning Skill Expectation">
-          <option value="">Choose a Learning Skill Expectation</option>
+      <label class="field">${esc(t("Learning Skill Expectation"))}
+        <select id="skill-select" aria-label="${esc(t("Learning Skill Expectation"))}">
+          <option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>
           ${skillChoices(course, skillSelected ? capture.expectationId : "")}
         </select>
       </label>
-      <label class="field">Behaviour Expectation
-        <select id="behaviour-select" aria-label="Behaviour Expectation">
-          <option value="">Choose A Behaviour Expectation</option>
+      <label class="field">${esc(t("Behaviour Expectation"))}
+        <select id="behaviour-select" aria-label="${esc(t("Behaviour Expectation"))}">
+          <option value="">${esc(t("Choose A Behaviour Expectation"))}</option>
           ${behaviourChoices(course, behaviourSelected ? capture.expectationId : "")}
         </select>
       </label>
       ${behaviourSelected ? `<p class="chosen">${esc(expectationDescription(behaviourSelected.detail) || behaviourSelected.label)}</p>` : ""}
       <div class="evidence-actions">
-        <button type="button" class="primary" data-action="add-note">Add Note</button>
-        <button type="button" class="primary" data-action="add-photo">Add Photo</button>
-        <button type="button" class="primary voice-note ${capture.recording ? "voice-live" : ""}" data-action="toggle-voice">${capture.recording ? "Stop Voice Note" : "Add Voice Note"}</button>
+        <button type="button" class="primary" data-action="add-note">${esc(t("Add Note"))}</button>
+        <button type="button" class="primary" data-action="add-photo">${esc(t("Add Photo"))}</button>
+        <button type="button" class="primary voice-note ${capture.recording ? "voice-live" : ""}" data-action="toggle-voice">${esc(t(capture.recording ? "Stop Voice Note" : "Add Voice Note"))}</button>
       </div>
       <input id="entry-photo" class="photo-input" type="file" accept="image/*" />
-      ${photoSrc(capture.photo) ? `<img class="entry-photo" alt="Photo For This Entry" src="${capture.photo}" /><button type="button" class="text-button" data-action="remove-photo">Remove Photo</button>` : ""}
-      ${audioSrc(capture.audio) ? `<audio class="entry-audio" controls src="${esc(capture.audio)}"></audio><button type="button" class="text-button" data-action="remove-voice">Remove Voice Note</button>` : ""}
+      ${photoSrc(capture.photo) ? `<img class="entry-photo" alt="${esc(t("Photo For This Entry"))}" src="${capture.photo}" /><button type="button" class="text-button" data-action="remove-photo">${esc(t("Remove Photo"))}</button>` : ""}
+      ${audioSrc(capture.audio) ? `<audio class="entry-audio" controls src="${esc(capture.audio)}"></audio><button type="button" class="text-button" data-action="remove-voice">${esc(t("Remove Voice Note"))}</button>` : ""}
       ${capture.showNote ? `<label class="field" style="margin-top:10px"><input id="entry-note" type="text" maxlength="400" aria-label="Note" value="${esc(capture.note)}" /></label>` : ""}
     </section>
     <section class="dock ${capture.touched ? "is-set" : ""}">
-      <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">&lt; Level 1</button></div>
+      <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">${esc(t("< Level 1"))}</button></div>
       ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched, readoutId: "entry-percent-readout", readout: capture.touched ? `${entryPercent}%` : "" })}
-      <a class="ghost full-button cancel-entry" href="${backHref}">Cancel</a>
+      <a class="ghost full-button cancel-entry" href="${backHref}">${esc(t("Cancel"))}</a>
       <button id="save-entry" class="save-bar save" type="submit" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
     </section>
   </form>`;
@@ -2850,7 +2852,7 @@ function reportKindColor(kind) {
 }
 
 function reportLegend() {
-  return `<p class="report-legend"><i class="is-observation"></i> Observation <i class="is-conversation"></i> Conversation</p>`;
+  return `<p class="report-legend"><i class="is-observation"></i> ${esc(t("Observation"))} <i class="is-conversation"></i> ${esc(t("Conversation"))}</p>`;
 }
 
 function reportChartSvg({ aria, yTitle, yTicks, points, connect }) {
@@ -2878,7 +2880,7 @@ function reportChartSvg({ aria, yTitle, yTicks, points, connect }) {
   const dateIndexes = coords.length <= 4 ? coords.map((_, index) => index) : [0, Math.floor((coords.length - 1) / 2), coords.length - 1];
   const dates = dateIndexes.map((index) => `<text x="${coords[index].x.toFixed(1)}" y="${(top + plotH + 20).toFixed(1)}" text-anchor="middle" font-size="12" fill="#3c434d">${esc(coords[index].dateLabel)}</text>`).join("");
   const yLabel = `<text transform="translate(16 ${(top + plotH / 2).toFixed(1)}) rotate(-90)" text-anchor="middle" font-size="12" font-weight="700" fill="#121417">${esc(yTitle)}</text>`;
-  const xLabel = `<text x="${(left + plotW / 2).toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="12" font-weight="700" fill="#121417">Date</text>`;
+  const xLabel = `<text x="${(left + plotW / 2).toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="12" font-weight="700" fill="#121417">${esc(t("Date"))}</text>`;
   const axis = `<line x1="${left}" y1="${top}" x2="${left}" y2="${top + plotH}" stroke="#121417" /><line x1="${left}" y1="${top + plotH}" x2="${left + plotW}" y2="${top + plotH}" stroke="#121417" />`;
   return `<svg class="report-graph" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(aria)}">${yLabel}${ticks}${axis}${line}${dots}${dates}${xLabel}</svg>`;
 }
@@ -2888,23 +2890,23 @@ function reportPerformance(entries, { title, empty, caption }) {
     t: Number(entry.level) / 4,
     kind: entry.kind,
     dateLabel: shortMonthDay(entry.date),
-    title: `${formatDate(entry.date)}, ${kindById(entry.kind).label}, ${levelById(entry.level).name}`,
+    title: `${formatDate(entry.date)}, ${t(kindById(entry.kind).label)}, ${t(levelById(entry.level).name)}`,
   }));
   const levelChart = levelPoints.length
     ? reportChartSvg({
       aria: `${title}, oldest to newest. ${levelPoints.map((point) => point.title).join("; ")}`,
-      yTitle: "Achievement Level",
+      yTitle: t("Achievement Level"),
       yTicks: [0, 1, 2, 3, 4].map((level) => ({ t: level / 4, label: String(level) })),
       points: levelPoints,
       connect: true,
     })
-    : `<p>${esc(empty)}</p>`;
-  return `<h2>${esc(title)}</h2>
-    <figure class="report-chart">${levelChart}${reportLegend()}<p>${esc(caption)}</p></figure>`;
+    : `<p>${esc(t(empty))}</p>`;
+  return `<h2>${esc(t(title))}</h2>
+    <figure class="report-chart">${levelChart}${reportLegend()}<p>${esc(t(caption))}</p></figure>`;
 }
 
 function classReportLine(course) {
-  return [course.code, course.name, course.semesterLabel, course.grade ? `Grade ${course.grade}` : "", course.period ? `Period ${course.period}` : ""].filter(Boolean).join(" · ");
+  return [course.code, course.name, course.semesterLabel, course.grade ? t("Grade {grade}", { grade: course.grade }) : "", course.period ? t(`Period ${course.period}`) : ""].filter(Boolean).join(" · ");
 }
 
 function studentReportPage(course, student) {
@@ -2918,24 +2920,31 @@ function studentReportPage(course, student) {
   const entryRows = entries.length
     ? entries.map((entry) => {
       const level = levelById(entry.level);
-      const note = [String(entry.note || "").trim(), photoSrc(entry.photo) ? "Photo attached." : "", audioSrc(entry.audio) ? "Voice note attached." : ""].filter(Boolean).join(" ");
-      const recordName = evidenceRecord(course, entry) === "behaviour" ? "Behaviour" : evidenceRecord(course, entry) === "skill" ? "Learning Skill" : "Curriculum";
-      const kindLabel = `${kindById(entry.kind).label} · ${recordName}`;
-      return `<tr><td>${esc(formatDate(entry.date))}</td><td>${esc(kindLabel)}</td><td>${esc(entry.expectationLabel || "")}</td><td>${esc(level ? level.name : "")}</td><td>${Number.isFinite(Number(entry.percent)) ? `${esc(entry.percent)}%` : ""}</td><td>${esc(note)}</td></tr>`;
+      const written = String(entry.note || "").trim();
+      const photo = photoSrc(entry.photo);
+      const note = [
+        written ? `<span class="report-note">${esc(written)}</span>` : "",
+        photo ? `<img class="entry-photo report-photo" alt="${esc(t("Photo For This Entry"))}" src="${esc(photo)}" />` : "",
+        audioSrc(entry.audio) ? `<span class="report-voice">${esc(t("Voice note attached."))}</span>` : "",
+      ].filter(Boolean).join("");
+      const recordName = evidenceRecord(course, entry) === "behaviour" ? t("Behaviour") : evidenceRecord(course, entry) === "skill" ? t("Learning Skill") : t("Curriculum");
+      const kindLabel = `${t(kindById(entry.kind).label)} · ${recordName}`;
+      return `<tr><td>${esc(formatDate(entry.date))}</td><td>${esc(kindLabel)}</td><td>${esc(t(entry.expectationLabel || ""))}</td><td>${esc(level ? t(level.name) : "")}</td><td>${Number.isFinite(Number(entry.percent)) ? `${esc(entry.percent)}%` : ""}</td><td>${note}</td></tr>`;
     }).join("")
-    : `<tr><td colspan="6">No entries yet.</td></tr>`;
+    : `<tr><td colspan="6">${esc(t("No entries yet."))}</td></tr>`;
   const checkpointBlock = checkpoints.length
-    ? `<h2>Checkpoints</h2><ul class="report-list">${checkpoints.map((item) => `<li><strong>${esc(item.name || "Checkpoint")}</strong>${item.date ? ` · ${esc(formatDate(item.date))}` : ""}${item.average != null && item.average !== "" ? ` · Average ${esc(Number(item.average).toFixed(1))}` : ""}${item.note ? ` · ${esc(item.note)}` : ""}</li>`).join("")}</ul>`
+    ? `<h2>${esc(t("Checkpoints"))}</h2><ul class="report-list">${checkpoints.map((item) => `<li><strong>${esc(t(item.name || "Checkpoint"))}</strong>${item.date ? ` · ${esc(formatDate(item.date))}` : ""}${item.average != null && item.average !== "" ? ` · ${esc(t("Average {value}", { value: Number(item.average).toFixed(1) }))}` : ""}${item.note ? ` · ${esc(item.note)}` : ""}</li>`).join("")}</ul>`
     : "";
-  const countLabel = `${averaged.length} ${averaged.length === 1 ? "curriculum or learning skill entry" : "curriculum or learning skill entries"}${summary.mark?.sinceSnapshot && checkpointForAverage(summary.mark) ? ` since ${checkpointForAverage(summary.mark).name}` : ""}`;
+  const sinceCheckpoint = summary.mark?.sinceSnapshot ? checkpointForAverage(summary.mark) : null;
+  const countLabel = `${t(averaged.length === 1 ? "{count} curriculum or learning skill entry" : "{count} curriculum or learning skill entries", { count: averaged.length })}${sinceCheckpoint ? ` ${t("since {name}", { name: sinceCheckpoint.name })}` : ""}`;
   const behaviourNote = summary.behaviour.length
-    ? ` ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry is" : "entries are"} listed separately and not included in the average.`
+    ? ` ${t(summary.behaviour.length === 1 ? "{count} behaviour entry is listed separately and not included in the average." : "{count} behaviour entries are listed separately and not included in the average.", { count: summary.behaviour.length })}`
     : "";
   return `<article class="report-page">
     <p class="report-brand">MARCBOOK</p>
     <h1>${esc(studentName(student))}</h1>
     <p class="report-meta">${esc(classReportLine(course))}</p>
-    <h2>Levels</h2>
+    <h2>${esc(t("Levels"))}</h2>
     <div class="tally">${bars}</div>
     <p>${average == null ? "No curriculum or learning skill levels recorded yet." : `Average level ${esc(levelSummaryText(average))} from ${countLabel}.`}${behaviourNote} The average uses curriculum and learning skill entries.</p>
     ${reportPerformance(summary.entries.filter((entry) => evidenceRecord(course, entry) === "curriculum"), {
@@ -2953,9 +2962,9 @@ function studentReportPage(course, student) {
       empty: "No behaviour entries yet.",
       caption: "The line joins each recorded behaviour entry, oldest on the left. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. Behaviour entries are not included in the average or the level counts.",
     })}
-    ${notes ? `<h2>Notes</h2><p class="report-notes">${esc(notes)}</p>` : ""}
+    ${notes ? `<h2>${esc(t("Notes"))}</h2><p class="report-notes">${esc(notes)}</p>` : ""}
     <h2>Entries</h2>
-    <table class="report-table"><thead><tr><th>Date</th><th>Kind</th><th>Expectation</th><th>Level</th><th>Percent</th><th>Note</th></tr></thead><tbody>${entryRows}</tbody></table>
+    <table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Kind"))}</th><th>${esc(t("Expectation"))}</th><th>${esc(t("Level"))}</th><th>${esc(t("Percent"))}</th><th>${esc(t("Note"))}</th></tr></thead><tbody>${entryRows}</tbody></table>
     ${checkpointBlock}
   </article>`;
 }
@@ -3045,7 +3054,7 @@ function excelSheets(course) {
       mark?.comment || "",
     ]);
   }
-  return [
+  const sheets = [
     { name: "Course", rows: [
       ["Field", "Value"],
       ["Course code", course.code || ""],
@@ -3064,6 +3073,10 @@ function excelSheets(course) {
     { name: "Checkpoints", rows: checkpointRows },
     { name: "Marks", rows: markRows },
   ];
+  return sheets.map((sheet) => ({
+    name: t(sheet.name).slice(0, 31),
+    rows: sheet.rows.map((row) => row.map((cell) => (typeof cell === "string" ? t(cell) : cell))),
+  }));
 }
 
 function downloadBlob(name, blob) {
@@ -3129,29 +3142,29 @@ function renderRoster(course) {
             ${trendLine(summary.assessment)}
           </span>
           <div class="summary-side">
-            <div class="tally" aria-label="Assessment entries by level, behaviour count, and behaviour signal">${bars}</div>
-            <p class="sub">${summary.counts.conversation} conversations · ${summary.counts.observation} observations${summary.behaviour.length ? ` · ${summary.behaviour.length} behaviour ${summary.behaviour.length === 1 ? "entry" : "entries"}` : ""}</p>
+            <div class="tally" aria-label="${esc(t("Assessment entries by level, behaviour count, and behaviour signal"))}">${bars}</div>
+            <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}</p>
           </div>
         </a>
         <div class="summary-actions noprint">
-          <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">Export Individual PDF Report</button>
+          <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">${esc(t("Export Individual PDF Report"))}</button>
         </div>
       </article>`;
     })
     .join("");
   return `<div class="stack">
-    <button type="button" class="primary full-button noprint" data-action="export-class-pdf">Export All Student Reports</button>
-    <button type="button" class="primary full-button noprint" data-action="export-class-excel">Download for Excel</button>
-    <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="Find A Student" aria-label="Find A Student" /></label>
-    <div class="summary-list">${rows || "<p>No students match.</p>"}</div>
-    <p class="sub">The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark.</p>
-    <button type="button" class="danger full-button noprint" data-action="clear-class-entries">Erase All Entries</button>
+    <button type="button" class="primary full-button noprint" data-action="export-class-pdf">${esc(t("Export All Student Reports"))}</button>
+    <button type="button" class="primary full-button noprint" data-action="export-class-excel">${esc(t("Download for Excel"))}</button>
+    <label class="field noprint"><input id="roster-search" type="search" value="${esc(ui.search)}" placeholder="${esc(t("Find A Student"))}" aria-label="${esc(t("Find A Student"))}" /></label>
+    <div class="summary-list">${rows || `<p>${esc(t("No students match."))}</p>`}</div>
+    <p class="sub">${esc(t("The coloured tiles count assessment entries at each level, from L4 to below Level 1. The B number counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below. The line is each recorded assessment percent, oldest to newest. Behaviour recordings are not included in the level counts or the line. Neither one is a calculated mark."))}</p>
+    <button type="button" class="danger full-button noprint" data-action="clear-class-entries">${esc(t("Erase All Entries"))}</button>
   </div>`;
 }
 
 function showEntryPhoto(src) {
   modalEl.classList.add("photo-view");
-  modalEl.innerHTML = `<form method="dialog"><h2>Photo</h2><img class="entry-photo" alt="Photo For This Entry" src="${src}" /><menu><button class="primary" value="close" type="submit">Close</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Photo"))}</h2><img class="entry-photo" alt="${esc(t("Photo For This Entry"))}" src="${src}" /><menu><button class="primary" value="close" type="submit">${esc(t("Close"))}</button></menu></form>`;
   modalEl.addEventListener("close", () => modalEl.classList.remove("photo-view"), { once: true });
   modalEl.showModal();
 }
@@ -3247,9 +3260,8 @@ function entryDay(iso) {
 
 function shortMonthDay(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const [, month, day] = iso.split("-").map(Number);
-  return `${months[month - 1]} ${day}`;
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(getLang() === "fr" ? "fr-CA" : "en-CA", { month: "short", day: "numeric" }).format(new Date(year, month - 1, day));
 }
 
 function orderedCheckpoints(mark) {
@@ -3290,11 +3302,11 @@ function averageLevel(entries) {
 
 function behaviourSignal(entries) {
   const average = averageLevel(entries);
-  if (average == null) return { tone: "", label: "No behaviour level yet" };
+  if (average == null) return { tone: "", label: t("No behaviour level yet") };
   const rounded = Math.round(average);
   const tone = rounded >= 3 ? "green" : rounded === 2 ? "yellow" : "red";
   const name = tone === "green" ? "Green" : tone === "yellow" ? "Yellow" : "Red";
-  return { tone, label: `Behaviour signal ${name}. Average behaviour level ${average.toFixed(1)}` };
+  return { tone, label: t("Behaviour signal {color}. Average behaviour level {average}", { color: t(name), average: average.toFixed(1) }) };
 }
 
 function behaviourSignalMark(entries) {
@@ -3320,9 +3332,9 @@ function storedLevelValue(mark) {
 }
 
 function levelSummaryText(value) {
-  if (value == null) return "No levels recorded yet";
+  if (value == null) return t("No levels recorded yet");
   const nearest = levelById(String(Math.min(4, Math.max(0, Math.round(value)))));
-  return `${value.toFixed(1)} · ${nearest.name}`;
+  return `${value.toFixed(1)} · ${t(nearest.name)}`;
 }
 
 function percentFromLevelValue(value) {
@@ -3382,10 +3394,10 @@ function renderStudent(course, student) {
   const skillEntries = summary.entries.filter((entry) => evidenceRecord(course, entry) === "skill");
   return `<div class="stack">
     <div class="student-head">
-      <a href="${hrefFor(course.id, "roster")}">← Summary</a>
+      <a href="${hrefFor(course.id, "roster")}">${esc(t("← Summary"))}</a>
       <div class="student-actions noprint">
         <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">Export Individual PDF Report</button>
-        <a class="primary" href="${captureHref(course.id, student.id, null, "student")}">Add Entry</a>
+        <a class="primary" href="${captureHref(course.id, student.id, null, "student")}">${esc(t("Add Entry"))}</a>
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
@@ -3408,35 +3420,35 @@ function renderStudent(course, student) {
       marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
     })}
     <section class="panel">
-      <h2>Current Average Level</h2>
-      <p class="sub">This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot.</p>
-      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> Use only entries since a checkpoint</label>
-      ${mark.sinceSnapshot && sinceReady ? `<label class="field">Checkpoint<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="Checkpoint for the average">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(item.name)} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
-      <p class="readout" id="level-readout">${average == null ? "No levels recorded yet" : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? "Record a curriculum or learning skill level before choosing one here." : `Average of the recorded curriculum and learning skill levels: ${average.toFixed(1)} from ${averaged.length} ${averaged.length === 1 ? "entry" : "entries"}.`}${mark.sinceSnapshot && sinceCheckpoint ? ` Entries after ${esc(sinceCheckpoint.name)} on ${esc(formatDate(sinceCheckpoint.date))} are included.` : ""}</p>
+      <h2>${esc(t("Current Average Level"))}</h2>
+      <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
+      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> ${esc(t("Use only entries since a checkpoint"))}</label>
+      ${mark.sinceSnapshot && sinceReady ? `<label class="field">${esc(t("Checkpoint"))}<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint for the average"))}">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(t(item.name))} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
+      <p class="readout" id="level-readout">${average == null ? esc(t("No levels recorded yet")) : esc(levelSummaryText(average))}</p>
+      <p class="sub">${average == null ? esc(t("Record a curriculum or learning skill level before choosing one here.")) : esc(t("Average of the recorded curriculum and learning skill levels: {average} from {count}.", { average: average.toFixed(1), count: t(averaged.length === 1 ? "{count} entry" : "{count} entries", { count: averaged.length }) }))}${mark.sinceSnapshot && sinceCheckpoint ? ` ${esc(t("Entries after {name} on {date} are included.", { name: sinceCheckpoint.name, date: formatDate(sinceCheckpoint.date) }))}` : ""}</p>
       <div class="level-row">${levelButtons}</div>
-      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>Below Level 1 · Under 50%</button>
+      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>${esc(t("Below Level 1 · Under 50%"))}</button>
       ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
-      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">Use The Average</button>` : ""}
-      <label class="field">Notes<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
+      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">${esc(t("Use The Average"))}</button>` : ""}
+      <label class="field">${esc(t("Notes"))}<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
     </section>
     <section class="panel checkpoint-panel">
-      <h2>Checkpoints</h2>
-      <p class="sub">Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now.</p>
+      <h2>${esc(t("Checkpoints"))}</h2>
+      <p class="sub">${esc(t("Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now."))}</p>
       <div class="row checkpoint-save">
-        <label class="field">Checkpoint<select id="checkpoint-name" data-student="${esc(student.id)}" aria-label="Checkpoint">${["", ...CHECKPOINT_NAMES, "custom"].map((value) => {
+        <label class="field">${esc(t("Checkpoint"))}<select id="checkpoint-name" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint"))}">${["", ...CHECKPOINT_NAMES, "custom"].map((value) => {
           const label = value === "" ? "Choose A Checkpoint" : value === "custom" ? "Custom" : value;
-          return `<option value="${esc(value)}" ${checkpointDraft(student.id).choice === value ? "selected" : ""}>${label}</option>`;
+          return `<option value="${esc(value)}" ${checkpointDraft(student.id).choice === value ? "selected" : ""}>${esc(t(label))}</option>`;
         }).join("")}</select></label>
-        <button type="button" class="primary save" data-action="save-checkpoint" data-student="${esc(student.id)}">Save Checkpoint</button>
+        <button type="button" class="primary save" data-action="save-checkpoint" data-student="${esc(student.id)}">${esc(t("Save Checkpoint"))}</button>
       </div>
-      ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">Custom Name<input id="checkpoint-custom" type="text" placeholder="Checkpoint Name" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
+      ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
       ${checkpointList(mark.checkpoints)}
     </section>
-    <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">Clear All Entries</button>
+    <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">${esc(t("Clear All Entries"))}</button>
     <details class="card stack setup-fold entry-fold" data-entries="${esc(student.id)}"${ui.entriesOpen[student.id] ? " open" : ""}>
-      <summary>All Entries for ${esc(studentName(student))}</summary>
-      ${summary.entries.length ? summary.entries.map((entry) => entryCard(course, entry)).join("") : `<p class="sub">Nothing recorded yet.</p>`}
+      <summary>${esc(t("All Entries for {name}", { name: studentName(student) }))}</summary>
+      ${summary.entries.length ? summary.entries.map((entry) => entryCard(course, entry)).join("") : `<p class="sub">${esc(t("Nothing recorded yet."))}</p>`}
     </details>
   </div>`;
 }
@@ -3446,7 +3458,7 @@ function syncIcon() {
 }
 
 function syncControl() {
-  return `<div class="sync-stack noprint"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="Sync Data" title="Sync Classes with Google Drive">${syncIcon()}<span class="sync-label"><span>Sync</span><span>Data</span></span></button><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
+  return `<div class="sync-stack noprint"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="${esc(t("Sync Data"))}" title="${esc(t("Sync Classes with Google Drive"))}">${syncIcon()}<span class="sync-label"><span>${esc(t("Sync"))}</span><span>${esc(t("Data"))}</span></span></button><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
 }
 
 function driveIcon() {
@@ -3463,32 +3475,29 @@ function googleSignedIn() {
 }
 
 function signInLabel() {
-  return googleSignedIn() ? "Signed In" : "Sign In";
+  return t(googleSignedIn() ? "Signed In" : "Sign In");
 }
 
 function googlePanel() {
   const signedIn = googleSignedIn();
   const folderName = storedFolder()?.name || "";
-  return setupFold("google", `<span class="google-setup-title">${driveIcon()} GOOGLE DRIVE SETUP</span>`, `<div class="folder-row google-account-row">
+  return setupFold("google", `<span class="google-setup-title">${driveIcon()} ${esc(t("GOOGLE DRIVE SETUP"))}</span>`, `<div class="folder-row google-account-row">
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
-        <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="Google Folder">${esc(folderName || "Choose Folder")}</button>
+        <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
-      <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>Log Out</button>`).replace("<details ", "<details id=\"google-panel\" ");
+      <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`).replace("<details ", "<details id=\"google-panel\" ");
 }
 
 function backupPanel() {
-  return `<section class="card stack" id="backup-panel">
-      <h2>OFFLINE BACKUP / RESTORE</h2>
-      <button type="button" class="ghost full-button csv-action" data-action="import">Import Class from CSV File</button>
-      <button type="button" class="ghost full-button csv-action" data-action="email-backup">Backup Class to CSV File</button>
-    </section>`;
+  return setupFold("backup", t("OFFLINE BACKUP / RESTORE"), `<button type="button" class="ghost full-button csv-action" data-action="import">${esc(t("Import Class from CSV File"))}</button>
+      <button type="button" class="ghost full-button csv-action" data-action="email-backup">${esc(t("Backup Class to CSV File"))}</button>`).replace("<details ", "<details id=\"backup-panel\" ");
 }
 
 function legalLinks() {
-  return `<nav class="legal-links noprint" aria-label="Legal documents">
-      <a href="EULA.html" target="_blank" rel="noopener">End User License Agreement</a>
+  return `<nav class="legal-links noprint" aria-label="${esc(t("Legal documents"))}">
+      <a href="EULA.html" target="_blank" rel="noopener">${esc(t("End User License Agreement"))}</a>
       <span class="legal-bar" aria-hidden="true">|</span>
-      <a href="Privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
+      <a href="Privacy.html" target="_blank" rel="noopener">${esc(t("Privacy Policy"))}</a>
     </nav>`;
 }
 
@@ -3502,51 +3511,59 @@ function renderSetup(course) {
   if (draft == null) ui.studentLineIds[course.id] = listedStudents.map((student) => student.id);
   const studentLines = draft != null ? draft : listedStudents.map((student) => studentName(student)).join("\n");
   const codeGrade = findOntarioCourse(course.code)?.grade ?? course.grade;
-  const behaviourLines = (course.behaviourExpectations || []).map((item) => item.label).join("\n");
-  const skillLines = (course.learningSkills || []).map((item) => item.label).join("\n");
+  const behaviourLines = (course.behaviourExpectations || []).map((item) => t(item.label)).join("\n");
+  const skillLines = (course.learningSkills || []).map((item) => t(item.label)).join("\n");
   const active = activeSetupTab();
   ui.setupTab = active;
-  const tabs = SETUP_TABS.map(([id, label]) => `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" data-action="setup-tab" data-tab="${id}">${label}</button>`).join("");
+  const tabs = SETUP_TABS.map(([id, label]) => `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" data-action="setup-tab" data-tab="${id}">${t(label) === "Comportement" ? "Comporte&shy;ment" : esc(t(label))}</button>`).join("");
   const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
-      <label class="field span-2">Course Title<input name="name" type="text" value="${esc(course.name)}" required /></label>
+      <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" value="${esc(course.name)}" required /></label>
       <div class="class-meta span-2">
-        <label class="field">Grade<select name="grade">${gradeOptions(codeGrade)}</select></label>
-        <label class="field">Semester<input name="semester" type="text" value="${esc(course.semesterLabel)}" /></label>
+        <label class="field">${esc(t("Grade"))}<select name="grade">${gradeOptions(codeGrade)}</select></label>
+        <label class="field">${esc(t("Semester"))}<input name="semester" type="text" value="${esc(course.semesterLabel)}" /></label>
         ${periodField(course.period)}
       </div>
       <div class="span-2">
-        <button class="primary full-button save" type="submit">Save Course Details</button>
+        <button class="primary full-button save" type="submit">${esc(t("Save Course Details"))}</button>
       </div>
     </form>`);
-  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="Students, One Name Per Line" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-student-list">Save Student List</button>
-      <p class="sub">One student per line. Change a name, add a line, or delete a line, then press Save Student List.</p>`);
-  const expectationPanel = setupPanel("expectations", active, `<p>Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only.</p>
-      <button type="button" class="primary full-button" data-action="reload-expectations">Load Expectations From Curriculum</button>
-      <textarea id="expectation-list" aria-label="Expectations For This Class, One Per Line" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => item.label).join("\n"))}</textarea>
-      <button type="button" class="primary save" data-action="save-expectation-list">Save Expectation List</button>`);
-  const skillPanel = setupPanel("skills", active, `<p>Add learning skills by adding them to the list below, or press Load Learning Skills. One skill per line only.</p>
-      <button type="button" class="primary full-button" data-action="load-learning-skills">Load Learning Skills</button>
-      <textarea id="skill-list" aria-label="Learning Skills, One Per Line" rows="${Math.max(8, (course.learningSkills || []).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-skill-list">Save Learning Skills</button>`);
-  const behaviourPanel = setupPanel("behaviour", active, `<p>Add behaviour expectations by adding them to the list below, or press Load Suggested Behaviour Expectations. One expectation per line only.</p>
-      <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">Load Suggested Behaviour Expectations</button>
-      <textarea id="behaviour-list" aria-label="Behaviour Expectations, One Per Line" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-behaviour-list">Save Behaviour Expectation List</button>`);
+  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Student List"))}</button>
+      <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Student List."))}</p>`);
+  const expectationPanel = setupPanel("expectations", active, `<p>${esc(t("Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only."))}</p>
+      <button type="button" class="primary full-button" data-action="reload-expectations">${esc(t("Load Expectations From Curriculum"))}</button>
+      <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => t(item.label)).join("\n"))}</textarea>
+      <button type="button" class="primary save" data-action="save-expectation-list">${esc(t("Save Expectation List"))}</button>`);
+  const skillPanel = setupPanel("skills", active, `<p>${esc(t("Add learning skills by adding them to the list below, or press Load Learning Skills. One skill per line only."))}</p>
+      <button type="button" class="primary full-button" data-action="load-learning-skills">${esc(t("Load Learning Skills"))}</button>
+      <textarea id="skill-list" aria-label="${esc(t("Learning Skills, One Per Line"))}" rows="${Math.max(8, (course.learningSkills || []).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-skill-list">${esc(t("Save Learning Skills"))}</button>`);
+  const behaviourPanel = setupPanel("behaviour", active, `<p>${esc(t("Add behaviour expectations by adding them to the list below, or press Load Suggested Behaviour Expectations. One expectation per line only."))}</p>
+      <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
+      <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
+  const settingsPanel = setupPanel("settings", active, `<label class="field">${esc(t("Language"))}
+      <select id="app-language" aria-label="${esc(t("Language"))}">
+        <option value="en" ${getLang() === "en" ? "selected" : ""}>English</option>
+        <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
+      </select>
+    </label>
+    <p class="sub">${esc(t("Choose English or French. French uses Canadian French for the app."))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">
-      <div class="setup-tabs" role="tablist" aria-label="Class setup">${tabs}</div>
+      <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
       ${coursePanel}
       ${studentPanel}
       ${expectationPanel}
       ${skillPanel}
       ${behaviourPanel}
+      ${settingsPanel}
     </div>
     <section class="card stack">
       <div class="class-actions">
-        <button type="button" class="danger" data-action="delete-course">Delete ${esc(course.code || course.name)}</button>
-        <a class="primary setup-add noprint" href="#/new">Create a New Class</a>
+        <button type="button" class="danger" data-action="delete-course">${esc(t("Delete {name}", { name: course.code || course.name }))}</button>
+        <a class="primary setup-add noprint" href="#/new">${esc(t("Create a New Class"))}</a>
       </div>
     </section>
     ${googlePanel()}
@@ -3664,7 +3681,7 @@ function saveCapture(course) {
   rememberEntryChoice(course, payload, behaviourEntry, expectationId);
   ui.capture = null;
   persist();
-  showToast(`${behaviourEntry ? "Behaviour" : kindById(payload.kind).label} saved · ${levelById(payload.level).name}`);
+  showToast(t("{kind} saved · {level}", { kind: t(behaviourEntry ? "Behaviour" : kindById(payload.kind).label), level: t(levelById(payload.level).name) }));
   warnIfGoogleMissing();
   const backToStudent = parseRoute().returnTo === "student";
   if (!capture.entryId && !backToStudent) scrollTilesToTop = true;
@@ -3716,7 +3733,7 @@ async function saveMultipleEntries(course) {
   rememberEntryChoice(course, prepared.payload, prepared.behaviourEntry, prepared.expectationId);
   ui.multi = null;
   persist();
-  showToast(`${students.length} ${students.length === 1 ? "entry" : "entries"} saved · ${levelById(prepared.payload.level).name}`);
+  showToast(t(students.length === 1 ? "{count} entry saved · {level}" : "{count} entries saved · {level}", { count: students.length, level: t(levelById(prepared.payload.level).name) }));
   warnIfGoogleMissing();
   scrollTilesToTop = true;
   render();
@@ -3815,12 +3832,12 @@ function folderClassLabel(course) {
 function askImportFolderClasses(courses) {
   const items = courses.map((course, index) => `<li><label class="check"><input type="checkbox" name="import-course" value="${index}" checked /> ${esc(folderClassLabel(course))}</label></li>`).join("");
   const lead = courses.length === 1
-    ? "This class is in the Google folder and is not on this device. Choose it to import, or sync only the classes already on this device."
-    : "These classes are in the Google folder and are not on this device. Choose which ones to import, or sync only the classes already on this device.";
-  modalEl.innerHTML = `<form method="dialog"><h2>Classes in the Google Folder</h2><p>${esc(lead)}</p><ul class="import-list">${items}</ul><p class="sub" id="import-choice-note"></p><menu class="stack-menu">
-    <button class="primary" value="import" type="submit">Import Selected Classes</button>
-    <button class="primary" value="match" type="submit">Sync Matching Classes Only</button>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
+    ? t("This class is in the Google folder and is not on this device. Choose it to import, or sync only the classes already on this device.")
+    : t("These classes are in the Google folder and are not on this device. Choose which ones to import, or sync only the classes already on this device.");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Classes in the Google Folder"))}</h2><p>${esc(lead)}</p><ul class="import-list">${items}</ul><p class="sub" id="import-choice-note"></p><menu class="stack-menu">
+    <button class="primary" value="import" type="submit">${esc(t("Import Selected Classes"))}</button>
+    <button class="primary" value="match" type="submit">${esc(t("Sync Matching Classes Only"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   const form = modalEl.querySelector("form");
   let choice = null;
@@ -3850,10 +3867,10 @@ function askImportFolderClasses(courses) {
 }
 
 function chooseBackupMode() {
-  modalEl.innerHTML = `<form method="dialog"><h2>Backup Class to CSV File</h2><p>Email the CSV file, or download it.</p><menu class="stack-menu">
-    <button class="primary" value="email" type="submit">Email the CSV File</button>
-    <button class="primary" value="download" type="submit">Download the CSV File</button>
-    <button class="ghost" value="cancel" type="submit">Cancel</button>
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Backup Class to CSV File"))}</h2><p>${esc(t("Email the CSV file, or download it."))}</p><menu class="stack-menu">
+    <button class="primary" value="email" type="submit">${esc(t("Email the CSV File"))}</button>
+    <button class="primary" value="download" type="submit">${esc(t("Download the CSV File"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
@@ -3872,7 +3889,7 @@ function chooseBackupMode() {
 
 function askEmail() {
   const preset = googleEmail(googleAccountEmail()) || db.backupEmail || "";
-  modalEl.innerHTML = `<form method="dialog"><h2>Email The CSV</h2><p>Each class is its own file, named with the course code, the semester and year, and the period. The files download, then your mail app opens. Attach the CSVs to the message.</p><label class="field">Email Address<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">Cancel</button><button class="primary" value="ok" type="submit">Email CSV</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email The CSV"))}</h2><p>${esc(t("Each class is its own file, named with the course code, the semester and year, and the period. The files download, then your mail app opens. Attach the CSVs to the message."))}</p><label class="field">${esc(t("Email Address"))}<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Email CSV"))}</button></menu></form>`;
   const input = modalEl.querySelector("#backup-email");
   modalEl.showModal();
   input.focus();
@@ -3894,7 +3911,7 @@ async function emailBackup() {
   if (navigator.canShare?.({ files: files.map((item) => item.file) })) {
     try {
       await navigator.share({ files: files.map((item) => item.file), title: "Gather backup", text: `Gather backup for ${email}` });
-      showToast(`Shared. Send the CSV files to ${email}.`);
+      showToast(t("Shared. Send the CSV files to {email}.", { email }));
       return;
     } catch (error) {
       if (error?.name === "AbortError") return;
@@ -3964,7 +3981,7 @@ function whenGuideClosed() {
 
 function askCreateGatherFolder() {
   modalEl.classList.remove("drive-folder", "photo-view");
-  modalEl.innerHTML = `<form method="dialog"><h2>Create a Gather Folder</h2><p>No Gather folder is available yet. Create a folder named Gather in My Drive for your class files?</p><menu class="stack-menu"><button class="primary" value="create" type="submit">Create Folder</button><button class="primary" value="choose" type="submit">Choose Existing</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Create a Gather Folder"))}</h2><p>${esc(t("No Gather folder is available yet. Create a folder named Gather in My Drive for your class files?"))}</p><menu class="stack-menu"><button class="primary" value="create" type="submit">${esc(t("Create Folder"))}</button><button class="primary" value="choose" type="submit">${esc(t("Choose Existing"))}</button></menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
     modalEl.addEventListener("close", () => {
@@ -4065,7 +4082,7 @@ async function chooseDriveFolder(button) {
     const folder = await pickDriveFolder(saved.token);
     if (!folder) return;
     rememberFolder(folder);
-    showToast(`Google folder set to ${folder.name}.`);
+    showToast(t("Google folder set to {name}.", { name: folder.name }));
   } catch (error) {
     showToast(error.message || "The folder could not be opened.");
   } finally {
@@ -4424,7 +4441,7 @@ async function onClick(event) {
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (!payload?.items?.length) {
       loadingExpectations = false;
-      showToast(`No expectations were found in the curriculum document for ${code}.`);
+      showToast(t("No expectations were found in the curriculum document for {code}.", { code }));
       return;
     }
     const choice = payload.hasSpecific ? await chooseExpectationDepth(true) : "overall";
@@ -4449,7 +4466,7 @@ async function onClick(event) {
     }
     if (!applyCatalogueExpectations(course, { mode, existing, curriculum })) {
       loadingExpectations = false;
-      showToast(`No expectations were found in the curriculum document for ${code}.`);
+      showToast(t("No expectations were found in the curriculum document for {code}.", { code }));
       return;
     }
     persist();
@@ -4713,7 +4730,7 @@ async function onClick(event) {
     });
     delete ui.checkpointDraft[studentId];
     persist();
-    showToast(`Checkpoint saved: ${name}.`);
+    showToast(t("Checkpoint saved: {name}.", { name }));
     warnIfGoogleMissing();
     render();
     return;
@@ -5002,6 +5019,12 @@ async function syncStudentList(course, text, options = {}) {
 
 function onChange(event) {
   const target = event.target;
+  if (target.id === "app-language") {
+    setLang(target.value);
+    if (modalEl.open && modalEl.classList.contains("guide-dialog")) showGuide(Number(modalEl.dataset.guideStep || 0));
+    else render();
+    return;
+  }
   const route = parseRoute();
   const course = courseById(route.courseId);
   if (target.id === "entry-photo" && ui.capture) {
