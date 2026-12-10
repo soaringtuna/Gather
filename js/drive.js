@@ -2,7 +2,9 @@ const CLIENT_ID = "648436035100-aicrildqc4nhu4sopsb51j2mcsiueb2m.apps.googleuser
 const API_KEY = "AIzaSyDpSdju5nqiZhFg55rTYfR-eTBlP9ZaZ0o";
 const APP_ID = "648436035100";
 const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
+const DRIVE_READONLY = "https://www.googleapis.com/auth/drive.readonly";
 const IDENTITY = "openid email profile";
+const FOLDER_SCOPE = `${IDENTITY} ${DRIVE_FILE} ${DRIVE_READONLY}`;
 const RETURN_PAGE = "/google-return.html";
 const PENDING_KEY = "class-record-google-pending";
 const RETURN_KEY = "class-record-google-return";
@@ -230,18 +232,18 @@ export function restoreGoogleSession() {
 }
 
 function refreshScope(scope) {
-  const parts = String(scope || "").split(/\s+/);
-  return parts.includes(DRIVE_FILE) ? `${IDENTITY} ${DRIVE_FILE}` : IDENTITY;
+  return canListDrive(scope) ? FOLDER_SCOPE : IDENTITY;
 }
 
 export function canListDrive(scope = "") {
-  return String(scope).split(/\s+/).includes(DRIVE_FILE);
+  const parts = String(scope || "").split(/\s+/);
+  return parts.includes(DRIVE_FILE) && parts.includes(DRIVE_READONLY);
 }
 
 export function beginDriveFolder() {
   const saved = storedGoogleToken();
   if (canListDrive(saved?.scope || "")) return Promise.resolve(false);
-  return redirectFor(`${IDENTITY} ${DRIVE_FILE}`, "folder", "consent", false).then(() => true);
+  return redirectFor(FOLDER_SCOPE, "folder", "consent", false).then(() => true);
 }
 
 function emailFromIdToken(idToken) {

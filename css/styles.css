@@ -64,7 +64,7 @@ a { color: var(--green-2); }
   flex-wrap: wrap;
   align-items: stretch;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 12px 16px 30px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -72,15 +72,16 @@ a { color: var(--green-2); }
   z-index: 5;
 }
 .class-panel { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.class-toolbar { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.class-toolbar { display: flex; align-items: center; gap: 10px; width: 100%; }
+.class-toolbar .sync-icon { height: 60px; min-height: 60px; }
 .class-toolbar .class-pick { flex: 1 1 auto; min-width: 0; width: auto; }
-.sync-stack { position: relative; display: flex; flex-direction: column; align-items: center; flex: none; width: max-content; max-width: none; padding-bottom: 18px; }
-.sync-stack .sync-time { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: max-content; max-width: none; margin: 0; font-size: 0.75rem; line-height: 1.15; white-space: nowrap; text-align: center; }
+.sync-stack { position: relative; display: flex; flex-direction: column; align-items: center; flex: none; width: max-content; max-width: none; }
+.sync-stack .sync-time { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: none; margin: 0; font-size: 0.75rem; line-height: 1.15; white-space: nowrap; text-align: center; }
 .course-lede { margin: 0; text-align: center; }
 .appbar .brand { color: inherit; text-decoration: none; padding: 0 0 8px; }
 .appbar .brand strong { font-size: 1.05rem; letter-spacing: -0.03em; }
 .class-pick { width: 100%; margin: 0; }
-.class-pick select { width: 100%; min-height: 56px; font-size: 1.65rem; font-weight: 700; padding: 12px 14px; display: block; }
+.class-pick select { width: 100%; height: 60px; min-height: 60px; font-size: 1.65rem; font-weight: 700; padding: 12px 14px; display: block; }
 .class-pick select.is-open,
 .class-pick select option { font-size: 1.45rem; font-weight: 400; }
 .appbar-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -362,7 +363,8 @@ h2 { font-size: 1.05rem; }
 .tab-icon { display: flex; line-height: 0; }
 .tab-icon svg { width: 26px; height: 26px; }
 @media (max-width: 480px) {
-  .class-pick select { font-size: 0.88rem; min-height: 48px; padding: 8px 34px 8px 8px; }
+  .class-pick select { font-size: 0.88rem; height: 48px; min-height: 48px; padding: 8px 34px 8px 8px; }
+  .class-toolbar .sync-icon { height: 48px; min-height: 48px; }
   .folder-row > .primary { min-height: 48px; padding: 6px 8px; font-size: 0.85rem; }
   .google-account-row > .primary { white-space: normal; }
   .folder-row.google-account-row > .folder-choice { min-height: 48px; font-size: 0.9rem; }
