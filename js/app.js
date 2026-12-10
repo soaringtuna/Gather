@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=11";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=6";
+} from "./model.js?v=12";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=7";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -130,7 +130,7 @@ const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
-  { title: "Add the class list", body: "In Setup, open Student List. Type one student on each line, then press Save Student List.", page: "setup", fold: "students", target: "[data-fold='students']" },
+  { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
@@ -1015,12 +1015,9 @@ function exclusiveFocus(course) {
 }
 
 function expectationMenu(course, selectedId) {
-  const curriculum = curriculumFor(course);
-  const items = loadedExpectations(course);
-  const html = items
+  return loadedExpectations(course)
     .map((item) => `<option value="${esc(item.id)}" ${item.id === selectedId ? "selected" : ""}>${esc(t(item.label || item.detail))}</option>`)
     .join("");
-  return { citation: course.curriculumCitation || curriculum.citation || "", html };
 }
 
 function chooseListMode(heading, detail, labels = {}) {
@@ -1621,12 +1618,26 @@ function scrollOpenedPanel(panel) {
 
 const SETUP_TABS = [
   ["course", "Course Details"],
-  ["students", "Student List"],
+  ["students", "Students"],
   ["expectations", "Curriculum"],
   ["skills", "Learning Skills"],
   ["behaviour", "Behaviour"],
   ["settings", "Settings"],
 ];
+
+function setupTabIcon(id) {
+  const paths = {
+    course: "M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z",
+    students: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zM8 11c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
+    expectations: "M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z",
+    skills: "M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z",
+    settings: "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.48.41l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.59.22L2.71 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.13.22.39.31.59.22l2.39-.96c.51.4 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96c.22.09.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z",
+  };
+  const mark = id === "behaviour"
+    ? `<path fill="currentColor" d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><circle cx="12" cy="7" r="1.7" fill="#121417" opacity=".55"/><circle cx="12" cy="12" r="1.7" fill="#121417" opacity=".55"/><circle cx="12" cy="17" r="1.7" fill="#121417" opacity=".55"/>`
+    : `<path fill="currentColor" d="${paths[id] || ""}"/>`;
+  return `<span class="setup-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${mark}</svg></span>`;
+}
 
 function activeSetupTab() {
   const opened = SETUP_TABS.find(([id]) => ui.setupOpen[id]);
@@ -2436,7 +2447,7 @@ function entryDetailsFields(course) {
   const expectationOptions = expectationMenu(course, focusId);
   const draft = classDraft(course.id);
   const menus = {
-    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions.html}${customExpectationOption(focusId === "custom")}`,
+    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions}${customExpectationOption(focusId === "custom")}`,
     skill: `<option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>${skillChoices(course, skillFocusId)}`,
     behaviour: `<option value="">${esc(t("Choose A Behaviour Expectation"))}</option>${behaviourChoices(course, behaviourFocusId)}`,
   };
@@ -2506,7 +2517,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
       </div>`;
   return `<section class="panel seat-plan${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
       <div class="panel-head">
-        <h2>${esc(t("STUDENT LIST"))}</h2>
+        <h2>${esc(t("STUDENTS"))}</h2>
         <div class="panel-actions">
           ${seatLockButton(course.seatLocked)}
           <button type="button" class="ghost" data-action="toggle-student-view">${esc(t(listView ? "TILE VIEW" : "LIST VIEW"))}</button>
@@ -2808,7 +2819,7 @@ function renderCapture(course, student) {
   const expectKindId = behaviourEntry ? "behaviour" : skillEntry ? "skill" : "curriculum";
   const expectTypes = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
   const expectMenus = {
-    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions.html}${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}`,
+    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions}${customExpectationOption(!behaviourEntry && !skillEntry && capture.expectationId === "custom")}`,
     skill: `<option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>${skillChoices(course, skillSelected ? capture.expectationId : "")}`,
     behaviour: `<option value="">${esc(t("Choose A Behaviour Expectation"))}</option>${behaviourChoices(course, behaviourSelected ? capture.expectationId : "")}`,
   };
@@ -2837,10 +2848,6 @@ function renderCapture(course, student) {
         : expectKindId === "curriculum" && userWritten
           ? `<label class="field">${esc(t("Custom Expectation"))}<textarea id="custom-expectation" maxlength="400">${esc(capture.customText || selected.detail || selected.label)}</textarea></label>`
           : ""}
-      ${expectKindId === "curriculum" ? `<div class="doc-note">
-        <p class="doc-title">${esc(t("Active Curriculum Document"))}</p>
-        <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : esc(t("This course code does not have a curriculum list loaded yet. Add expectations in Setup."))}</p>
-      </div>` : ""}
       <div class="evidence-actions">
         <button type="button" class="primary" data-action="add-note">${esc(t("Add Note"))}</button>
         <button type="button" class="primary" data-action="add-photo">${esc(t("Add Photo"))}</button>
@@ -3674,7 +3681,11 @@ function renderSetup(course) {
   const skillLines = (course.learningSkills || []).map((item) => t(item.label)).join("\n");
   const active = activeSetupTab();
   ui.setupTab = active;
-  const tabs = SETUP_TABS.map(([id, label]) => `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" data-action="setup-tab" data-tab="${id}">${t(label) === "Comportement" ? "Comporte&shy;ment" : esc(t(label))}</button>`).join("");
+  const tabs = SETUP_TABS.map(([id, label]) => {
+    const name = t(label);
+    const visible = name === "Comportement" ? "Comporte&shy;ment" : esc(name);
+    return `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" aria-label="${esc(name)}" data-action="setup-tab" data-tab="${id}">${setupTabIcon(id)}<span class="setup-tab-label">${visible}</span></button>`;
+  }).join("");
   const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
       <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" value="${esc(course.name)}" required /></label>
@@ -3688,8 +3699,8 @@ function renderSetup(course) {
       </div>
     </form>`);
   const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Student List"))}</button>
-      <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Student List."))}</p>`);
+      <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Students"))}</button>
+      <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Students."))}</p>`);
   const expectationPanel = setupPanel("expectations", active, `<p>${esc(t("Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only."))}</p>
       <button type="button" class="primary full-button" data-action="reload-expectations">${esc(t("Load Expectations From Curriculum"))}</button>
       <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => t(item.label)).join("\n"))}</textarea>
@@ -5232,7 +5243,7 @@ async function syncStudentList(course, text, options = {}) {
   delete ui.studentDraft[course.id];
   persist();
   if (removed.length) syncNow();
-  showToast("Student list saved.");
+  showToast("Students saved.");
   warnIfGoogleMissing();
   if (options.render !== false) render();
   return true;
