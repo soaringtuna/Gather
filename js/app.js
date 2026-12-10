@@ -2854,7 +2854,7 @@ function studentReportPage(course, student) {
   const summary = summarizeStudent(course, student);
   const averaged = assessmentForAverage(summary.assessment, summary.mark);
   const average = averageLevel(averaged);
-  const bars = levelCountTiles(summary.byLevel);
+  const bars = levelCountTiles(summary.byLevel, `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`);
   const notes = String(summary.mark?.comment || "").trim();
   const checkpoints = Array.isArray(summary.mark?.checkpoints) ? summary.mark.checkpoints : [];
   const entries = [...summary.entries].reverse();
@@ -2878,7 +2878,7 @@ function studentReportPage(course, student) {
     <h1>${esc(studentName(student))}</h1>
     <p class="report-meta">${esc(classReportLine(course))}</p>
     <h2>Levels</h2>
-    <div class="tally">${bars}${behaviourSignalMark(summary.behaviour)}</div>
+    <div class="tally">${bars}</div>
     <p>${average == null ? "No assessment levels recorded yet." : `Average level ${esc(levelSummaryText(average))} from ${countLabel}.`}${behaviourNote} ${summary.counts.conversation} conversations and ${summary.counts.observation} observations.</p>
     ${reportPerformance(summary.assessment, {
       title: "Assessment Expectations",
@@ -3231,7 +3231,7 @@ function renderStudent(course, student) {
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
     <section class="card">
-      <div class="tally student-tally">${levelCountTiles(summary.byLevel, `<span class="behaviour-count">Behaviour · ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`)}</div>
+      <div class="tally student-tally">${levelCountTiles(summary.byLevel, `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`)}</div>
       <p>${summary.counts.conversation} conversations and ${summary.counts.observation} observations. These counts include assessment entries only. The behaviour tally counts behaviour recordings. The traffic signal shows the average behaviour level: green is Level 3 or 4, yellow is Level 2, and red is Level 1 or below.</p>
       ${groups ? `<ul>${groups}</ul>` : `<p class="sub">No assessment entries yet.</p>`}
     </section>

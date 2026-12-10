@@ -694,7 +694,7 @@ button.tool-stage { width: 100%; border: 0; }
   font-size: 1.2rem;
   font-weight: 700;
 }
-.goal-pick.is-selected { background: white; color: #0f7a4b; border-color: white; }
+.goal-pick.is-selected { background: white; color: #213faf; border-color: white; }
 .week-note { margin: 0; font-size: 0.95rem; line-height: 1.45; color: white; }
 .multi-launch {
   min-height: 48px;
@@ -1171,19 +1171,24 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
 .tally .lv-1, .level-counts .lv-1 { background: #fb923c; color: #121417; }
 .tally .lv-0, .level-counts .lv-0 { background: #b91c1c; color: white; }
 .tally .behaviour-count { background: #5b21b6; }
-.level-counts > .behaviour-count { grid-column: 1 / 5; }
-.level-counts > .signal { grid-column: 5; justify-self: stretch; align-self: stretch; width: auto; box-sizing: border-box; }
-.tally span.signal {
-  display: inline-flex;
+.level-counts > .behaviour-count { grid-column: 4; grid-row: 2; width: 100%; max-width: 100%; justify-self: stretch; box-sizing: border-box; overflow-wrap: anywhere; }
+.tally span.signal,
+.level-counts > .signal {
+  grid-column: 5;
+  grid-row: 2;
+  display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   gap: 3px;
+  width: 100%;
   min-width: 0;
-  width: auto;
+  box-sizing: border-box;
   padding: 4px;
   border-radius: 8px;
   background: #1c1f26;
-  align-self: center;
+  justify-self: stretch;
+  align-self: stretch;
 }
 .signal .lamp {
   display: block;
