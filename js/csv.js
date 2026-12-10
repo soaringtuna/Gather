@@ -56,6 +56,7 @@ const COLUMNS = [
   "passReason",
   "outAt",
   "inAt",
+  "passEstimate",
 ];
 
 function cell(value) {
@@ -192,6 +193,14 @@ export function stateToCsv(state) {
         passReason: pass.reason,
         outAt: pass.outAt,
         inAt: pass.inAt || "",
+        passEstimate: pass.estimate || "",
+      }));
+    }
+    for (const passId of course.deletedPassIds || []) {
+      lines.push(row({
+        type: "removed-pass",
+        courseId: course.id,
+        entryId: passId,
       }));
     }
     for (const entryId of course.deletedEntryIds || []) {
@@ -306,6 +315,7 @@ export function stateFromCsv(text) {
         sessions: [],
         entries: [],
         passes: [],
+        deletedPassIds: [],
         deletedEntryIds: [],
         deletedStudentIds: [],
         marks: {},
@@ -391,7 +401,11 @@ export function stateFromCsv(text) {
         date: value(record, "date"),
         outAt: value(record, "outAt"),
         inAt: value(record, "inAt"),
+        estimate: value(record, "passEstimate"),
       });
+    } else if (type === "removed-pass") {
+      const passId = value(record, "entryId");
+      if (passId) course.deletedPassIds.push(passId);
     } else if (type === "removed-entry") {
       const entryId = value(record, "entryId");
       if (entryId) course.deletedEntryIds.push(entryId);
@@ -442,7 +456,9 @@ export function stateFromCsv(text) {
     const removed = new Set(course.deletedEntryIds);
     course.deletedEntryIds = [...removed];
     course.entries = course.entries.filter((entry) => entry.id && !removed.has(entry.id) && !removedStudents.has(entry.studentId));
-    course.passes = (course.passes || []).filter((pass) => pass.studentId && !removedStudents.has(pass.studentId));
+    const removedPasses = new Set(course.deletedPassIds || []);
+    course.deletedPassIds = [...removedPasses];
+    course.passes = (course.passes || []).filter((pass) => pass.id && pass.studentId && !removedStudents.has(pass.studentId) && !removedPasses.has(pass.id));
   }
   return { courses: [...courses.values()] };
 }
@@ -541,12 +557,14 @@ function mergeEntry(local, remote) {
   };
 }
 
-function mergePasses(localPasses, remotePasses, studentMap) {
-  const passes = copyList(localPasses).map((pass) => ({ ...pass, studentId: remap(pass.studentId, studentMap) }));
-  const seen = new Map(passes.filter((pass) => pass.id).map((pass) => [pass.id, pass]));
+function mergePasses(localPasses, remotePasses, studentMap, removed) {
+  const passes = copyList(localPasses)
+    .filter((pass) => pass.id && !removed.has(pass.id))
+    .map((pass) => ({ ...pass, studentId: remap(pass.studentId, studentMap) }));
+  const seen = new Map(passes.map((pass) => [pass.id, pass]));
   for (const remote of remotePasses || []) {
     const pass = { ...remote, studentId: remap(remote.studentId, studentMap) };
-    if (!pass.id) continue;
+    if (!pass.id || removed.has(pass.id)) continue;
     const existing = seen.get(pass.id);
     if (!existing) {
       passes.push(pass);
@@ -554,6 +572,7 @@ function mergePasses(localPasses, remotePasses, studentMap) {
       continue;
     }
     if (!existing.inAt && pass.inAt) existing.inAt = pass.inAt;
+    if (!existing.estimate && pass.estimate) existing.estimate = pass.estimate;
   }
   return passes;
 }
@@ -600,6 +619,7 @@ function mergeCourse(local, remote) {
   const sessions = mergeSessions(local.sessions, remote.sessions);
   const expectationMap = new Map([...expectations.idMap, ...skills.idMap, ...behaviour.idMap]);
   const removed = new Set([...(local.deletedEntryIds || []), ...(remote.deletedEntryIds || [])]);
+  const removedPasses = new Set([...(local.deletedPassIds || []), ...(remote.deletedPassIds || [])]);
   for (const entry of [...(local.entries || []), ...(remote.entries || [])]) {
     if (entry?.id && removedStudents.has(remap(entry.studentId, students.idMap))) removed.add(entry.id);
   }
@@ -634,8 +654,9 @@ function mergeCourse(local, remote) {
     behaviourExpectations: behaviour.items,
     sessions: sessions.sessions,
     entries,
-    passes: mergePasses(local.passes, remote.passes, students.idMap),
+    passes: mergePasses(local.passes, remote.passes, students.idMap, removedPasses),
     deletedEntryIds: [...removed],
+    deletedPassIds: [...removedPasses],
     deletedStudentIds: [...removedStudents],
     marks: mergeMarks(local.marks, remote.marks, students.idMap),
   };

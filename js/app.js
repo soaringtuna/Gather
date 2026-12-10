@@ -1,8 +1,8 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=22";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=23";
 import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=24";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=18";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=19";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=14";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=9";
+} from "./model.js?v=18";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=13";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1784,8 +1784,8 @@ function classSwitcher(course) {
       return `<option value="${esc(item.id)}" data-short="${esc(short)}" data-full="${esc(full)}" ${selected ? "selected" : ""}>${esc(selected ? short : full)}</option>`;
     })
     .join("");
-  if (!db.courses.length) return "";
-  return `<div class="class-pick"><select id="class-switch" aria-label="${esc(t("Class"))}">${options}</select></div>`;
+  const choices = options || `<option value="">${esc(t("No classes"))}</option>`;
+  return `<div class="class-pick"><select id="class-switch" aria-label="${esc(t("Class"))}" ${options ? "" : "disabled"}>${choices}</select></div>`;
 }
 
 function shell(route, course, body) {
@@ -1802,15 +1802,13 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const headerSync = course ? syncControl() : "";
-  const header = switcher
-    ? `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${headerSync}</div></div></header>`
-    : "";
+  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
   const screen = {
     tools: "is-tools",
     new: "is-new",
     roster: "is-roster",
     student: "is-roster",
+    hall: "is-hall",
     setup: "is-setup",
     home: "is-setup",
     capture: "is-capture",
@@ -2607,6 +2605,12 @@ const HALL_REASONS = [
   ["administrative", "Administrative"],
   ["other", "Other"],
 ];
+const RETURN_ESTIMATES = [
+  ["under5", "<5 Mins", 5],
+  ["about10", "~10 Minutes", 10],
+  ["about15", "~15 Minutes", 15],
+  ["over20", ">20 Minutes", 20],
+];
 
 function hallReasonLabel(reason) {
   return HALL_REASONS.find(([id]) => id === reason)?.[1] || "Other";
@@ -2658,10 +2662,16 @@ function clockTime(iso) {
   return date.toLocaleTimeString(getLang() === "fr" ? "fr-CA" : "en-CA", { hour: "numeric", minute: "2-digit" });
 }
 
+function passStayLabel(pass) {
+  const estimate = RETURN_ESTIMATES.find(([id]) => id === pass?.estimate);
+  if (estimate) return estimate[1];
+  return formatStay(passSpan(pass));
+}
+
 function passLine(pass) {
   const left = clockTime(pass.outAt);
   if (!pass.inAt) return t("Out since {time}", { time: left });
-  return t("{left} to {back} · {stay}", { left, back: clockTime(pass.inAt), stay: formatStay(passSpan(pass)) });
+  return t("{left} to {back} · {stay}", { left, back: clockTime(pass.inAt), stay: t(passStayLabel(pass)) });
 }
 
 function hallTotals(passes) {
@@ -2721,19 +2731,35 @@ function hallList(course, weekStart) {
   return `<div class="hall-list">${rows}</div>`;
 }
 
+function hallCountLine(passes) {
+  const totals = hallTotals(passes);
+  const open = passes.some((pass) => !pass.inAt);
+  const line = t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", {
+    count: totals.count,
+    time: formatStay(totals.span),
+  });
+  return open ? `${line} · ${t("out now")}` : line;
+}
+
+function dayOutLabel(day, totals) {
+  if (!totals.count) return t("{day}, no time out of class", { day });
+  return t(totals.count === 1 ? "{day}, {count} time, {time}" : "{day}, {count} times, {time}", {
+    day,
+    count: totals.count,
+    time: formatStay(totals.span),
+  });
+}
+
 function hallRecordSection(course, student) {
-  const passes = [...passesForStudent(course, student.id)].sort((a, b) => b.outAt.localeCompare(a.outAt));
+  const passes = passesForStudent(course, student.id);
   const open = passes.find((pass) => !pass.inAt);
   const totals = hallTotals(passes);
   const bits = hallReasonBits(totals.byReason);
   const summary = passes.length
-    ? `${t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) })}${bits.length ? `. ${bits.join(" · ")}.` : "."}`
+    ? `${hallCountLine(passes)}${bits.length ? ` · ${bits.join(" · ")}` : ""}`
     : t("No out-of-class records yet.");
   const current = open ? `<p>${esc(t("Currently out: {reason}, since {time}.", { reason: t(hallReasonLabel(open.reason)), time: clockTime(open.outAt) }))}</p>` : "";
-  const items = passes.length
-    ? `<ul class="hall-log">${passes.map((pass) => `<li><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><p class="sub">${esc(formatDate(pass.date))} · ${esc(passLine(pass))}</p></li>`).join("")}</ul>`
-    : "";
-  return `<section class="panel"><h2>${esc(t("Out of Class"))}</h2><p>${esc(summary)}</p>${current}${items}</section>`;
+  return `<section class="panel"><h2>${esc(t("Out of Class"))}</h2><p>${esc(summary)}</p>${current}</section>`;
 }
 
 function hallReportBlock(course, student) {
@@ -2741,19 +2767,52 @@ function hallReportBlock(course, student) {
   if (!passes.length) return "";
   const totals = hallTotals(passes);
   const bits = hallReasonBits(totals.byReason);
-  const rows = passes.map((pass) => `<tr><td>${esc(formatDate(pass.date))}</td><td>${esc(t(hallReasonLabel(pass.reason)))}</td><td>${esc(clockTime(pass.outAt))}</td><td>${esc(pass.inAt ? clockTime(pass.inAt) : t("Still out"))}</td><td>${esc(formatStay(passSpan(pass)))}</td></tr>`).join("");
+  const rows = passes.map((pass) => `<tr><td>${esc(formatDate(pass.date))}</td><td>${esc(t(hallReasonLabel(pass.reason)))}</td><td>${esc(clockTime(pass.outAt))}</td><td>${esc(pass.inAt ? clockTime(pass.inAt) : t("Still out"))}</td><td>${esc(t(passStayLabel(pass)))}</td></tr>`).join("");
   return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function toggleHall(course, studentId) {
+function chooseReturnEstimate(name) {
+  const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
+  modalEl.classList.remove("note-picker", "guide-dialog");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<button class="ghost" value="now" type="submit">${esc(t("Keep This Time"))}</button></menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    let choice = "";
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        choice = button.value;
+      });
+    });
+    modalEl.addEventListener("close", () => {
+      const value = choice || modalEl.returnValue;
+      resolve(RETURN_ESTIMATES.some(([id]) => id === value) || value === "now" ? value : "");
+    }, { once: true });
+  });
+}
+
+function finishHallReturn(course, pass, student, choice) {
+  const estimate = RETURN_ESTIMATES.find(([id]) => id === choice);
+  if (estimate) {
+    pass.estimate = estimate[0];
+    pass.inAt = new Date(Date.parse(pass.outAt) + estimate[2] * 60000).toISOString();
+  } else {
+    pass.estimate = "";
+    pass.inAt = new Date().toISOString();
+  }
+  persist();
+  showToast("{name} is back. {time} out of class.", { name: studentFirstName(student), time: t(passStayLabel(pass)) });
+  render();
+}
+
+async function toggleHall(course, studentId) {
   const student = studentById(course, studentId);
   if (!student) return;
   if (!Array.isArray(course.passes)) course.passes = [];
   const open = course.passes.find((pass) => pass.studentId === studentId && !pass.inAt);
   if (open) {
-    open.inAt = new Date().toISOString();
-    persist();
-    showToast("{name} is back. {time} out of class.", { name: studentFirstName(student), time: formatStay(passSpan(open)) });
+    const choice = await chooseReturnEstimate(studentFirstName(student));
+    if (!choice) return;
+    finishHallReturn(course, open, student, choice);
   } else {
     const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
     ui.hallReason = reason;
@@ -2800,21 +2859,23 @@ function renderHall(course) {
   ui.hallReason = reason;
   const reasons = `<div class="hall-reasons" role="group" aria-label="${esc(t("Reason"))}">${HALL_REASONS.map(([id, label]) => `<button type="button" class="kind-btn hall-reason" data-action="hall-reason" data-reason="${id}" aria-pressed="${id === reason ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>`;
   const today = todayISO();
-  const logRows = coursePasses(course)
-    .filter((pass) => pass.date === today || !pass.inAt)
-    .sort((a, b) => b.outAt.localeCompare(a.outAt));
+  const grouped = new Map();
+  for (const pass of coursePasses(course)) {
+    if (pass.date !== today && pass.inAt) continue;
+    if (!grouped.has(pass.studentId)) grouped.set(pass.studentId, []);
+    grouped.get(pass.studentId).push(pass);
+  }
+  const logRows = listViewStudents(course).filter((student) => grouped.has(student.id));
   const log = logRows.length
-    ? `<ul class="hall-log">${logRows.map((pass) => {
-        const student = studentById(course, pass.studentId);
-        const name = student ? studentName(student) : t("Student");
-        const when = pass.date === today ? passLine(pass) : `${formatDate(pass.date)} · ${passLine(pass)}`;
-        return `<li><strong>${esc(name)}</strong> · ${esc(t(hallReasonLabel(pass.reason)))}<p class="sub">${esc(when)}</p></li>`;
+    ? `<ul class="hall-log">${logRows.map((student) => {
+        const passes = grouped.get(student.id);
+        const latest = [...passes].sort((a, b) => b.outAt.localeCompare(a.outAt))[0];
+        return `<li class="hall-log-item"><p><strong>${esc(studentName(student))}</strong> · ${esc(hallCountLine(passes))}</p><button type="button" class="text-button" data-action="delete-pass" data-pass="${esc(latest.id)}">${esc(t("Delete"))}</button></li>`;
       }).join("")}</ul>`
     : `<p class="sub">${esc(t("No out-of-class records yet."))}</p>`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
     <section class="panel hall-panel">
-      <h2>${esc(t("IN/OUT"))}</h2>
       <p class="sub">${esc(t("Choose a reason, then tap a student who is leaving. Tap that student again when they return."))}</p>
       ${reasons}
     </section>
@@ -3051,7 +3112,7 @@ function evidenceSection({ title, entries, note, empty, extras = "", marks = "" 
     ${tally}
     ${summary}
     ${groups ? `<ul>${groups}</ul>` : `<p class="sub">${esc(t(empty))}</p>`}
-    ${entries.length ? `<p class="sub">${esc(t("Each point is one entry. The vertical axis is the level, and 0 is below Level 1."))}</p>${levelScatter(entries)}` : ""}
+    ${entries.length ? trendLine(entries) : ""}
   </section>`;
 }
 
@@ -3387,7 +3448,7 @@ function hallSheetRows(course) {
       pass.date || "",
       clockTime(pass.outAt),
       pass.inAt ? clockTime(pass.inAt) : "Still out",
-      formatStay(passSpan(pass)),
+      passStayLabel(pass),
     ]);
   }
   return rows;
@@ -3742,6 +3803,44 @@ function levelCalendar(entries, studentLabel, studentId) {
   </div>`;
 }
 
+function outDayTone(minutes) {
+  if (!(minutes > 0)) return null;
+  if (minutes < 5) return { background: "#bbf7d0", color: "#14532d" };
+  if (minutes <= 15) return { background: "#facc15", color: "#121417" };
+  if (minutes <= 30) return { background: "#fb923c", color: "#121417" };
+  return { background: "#b91c1c", color: "#ffffff" };
+}
+
+function hallCalendar(passes, studentLabel) {
+  const month = calendarMonthKey();
+  const [year, monthIndex] = month.split("-").map(Number);
+  const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, monthIndex, 0).getDate();
+  const byDay = new Map();
+  for (const pass of passes) {
+    if (!String(pass.date || "").startsWith(`${month}-`)) continue;
+    if (!byDay.has(pass.date)) byDay.set(pass.date, []);
+    byDay.get(pass.date).push(pass);
+  }
+  const today = todayISO();
+  const cells = Array.from({ length: startOffset }, () => `<span class="cal-day is-pad" aria-hidden="true"></span>`);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const iso = `${month}-${String(day).padStart(2, "0")}`;
+    const totals = hallTotals(byDay.get(iso) || []);
+    const tone = outDayTone(totals.span / 60000);
+    const label = dayOutLabel(formatDate(iso), totals);
+    const todayClass = iso === today ? " is-today" : "";
+    const count = totals.count ? `<small>${totals.count}</small>` : "";
+    const style = tone ? ` style="background:${tone.background};color:${tone.color}"` : "";
+    cells.push(`<span class="cal-day${count ? " has-count" : ""}${todayClass}"${style} title="${esc(label)}" aria-label="${esc(label)}">${day}${count}</span>`);
+  }
+  return `<div class="day-calendar" role="group" aria-label="${esc(t("Out of class days for {name}", { name: studentLabel }))}">
+    ${calendarControls()}
+    <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
+    <div class="cal-grid">${cells.join("")}</div>
+  </div>`;
+}
+
 function showDayEntries(course, student, entries) {
   const cards = entries.map((entry) => {
     const level = levelById(entry.level);
@@ -3934,9 +4033,17 @@ function renderStudent(course, student) {
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
-    <section class="card day-calendar-card">
-      <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
-      ${levelCalendar(summary.entries, studentName(student), student.id)}
+    <section class="card summary-card day-calendar-card">
+      <div class="calendar-pair">
+        <div class="summary-calendar">
+          <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
+          ${levelCalendar(summary.entries, studentName(student), student.id)}
+        </div>
+        <div class="summary-calendar">
+          <p class="sub">${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
+          ${hallCalendar(passesForStudent(course, student.id), studentName(student))}
+        </div>
+      </div>
     </section>
     ${evidenceSection({
       title: "Curriculum Expectations",
@@ -4774,6 +4881,19 @@ async function onClick(event) {
     return;
   }
   if (action === "hall-toggle" && course) return toggleHall(course, target.dataset.student);
+  if (action === "delete-pass" && course) {
+    const pass = coursePasses(course).find((item) => item.id === target.dataset.pass);
+    if (!pass) return;
+    const student = studentById(course, pass.studentId);
+    const name = student ? studentName(student) : t("Student");
+    const ok = await confirmAction(t("Delete the latest out-of-class record for {name}?", { name }), "Delete");
+    if (!ok) return;
+    course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
+    course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
+    persist();
+    render();
+    return;
+  }
   if (action === "google-sign-in") {
     if (googleSignedIn()) return;
     rememberScroll();

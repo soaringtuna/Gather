@@ -45,6 +45,7 @@ function normalizePass(raw) {
   if (!raw?.studentId || !reason || !Number.isFinite(started)) return null;
   const returned = Date.parse(raw?.inAt);
   const inAt = Number.isFinite(returned) && returned >= started ? new Date(returned).toISOString() : "";
+  const estimate = ["under5", "about10", "about15", "over20"].includes(raw?.estimate) ? raw.estimate : "";
   return {
     id: String(raw.id || `out-${started}`),
     studentId: String(raw.studentId),
@@ -52,13 +53,14 @@ function normalizePass(raw) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.date || "")) ? String(raw.date) : localDateFromIso(outAt),
     outAt: new Date(started).toISOString(),
     inAt,
+    estimate,
   };
 }
 
-function normalizePasses(raw, studentIds) {
+function normalizePasses(raw, studentIds, removedIds = new Set()) {
   const passes = (Array.isArray(raw) ? raw : [])
     .map(normalizePass)
-    .filter((pass) => pass && studentIds.has(pass.studentId))
+    .filter((pass) => pass && studentIds.has(pass.studentId) && !removedIds.has(pass.id))
     .sort((a, b) => a.outAt.localeCompare(b.outAt) || a.id.localeCompare(b.id));
   const openByStudent = new Map();
   for (const pass of passes) {
@@ -135,6 +137,7 @@ export function normalizeCourse(raw) {
     if (removedStudents.has(entry.studentId)) deletedEntryIds.push(entry.id);
   }
   const removedEntries = new Set(deletedEntryIds);
+  const deletedPassIds = [...new Set((Array.isArray(raw?.deletedPassIds) ? raw.deletedPassIds : []).map((id) => String(id)).filter(Boolean))];
   return {
     id: String(raw?.id || uid("course")),
     name: String(raw?.name || "Untitled course").trim() || "Untitled course",
@@ -158,9 +161,10 @@ export function normalizeCourse(raw) {
     curriculumCitation: String(raw?.curriculumCitation || "").trim().slice(0, 400),
     sessions: Array.isArray(raw?.sessions) ? raw.sessions : [],
     deletedEntryIds: [...removedEntries],
+    deletedPassIds,
     deletedStudentIds,
     entries: normalizedEntries.filter((entry) => entry && !removedEntries.has(entry.id) && !removedStudents.has(entry.studentId)),
-    passes: normalizePasses(raw?.passes, new Set(students.map((student) => student.id))),
+    passes: normalizePasses(raw?.passes, new Set(students.map((student) => student.id)), new Set(deletedPassIds)),
     marks: raw?.marks && typeof raw.marks === "object" ? raw.marks : {},
   };
 }
