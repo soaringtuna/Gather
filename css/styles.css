@@ -626,6 +626,19 @@ button.tool-stage { width: 100%; border: 0; }
   display: block;
   min-width: 100%;
 }
+.class-focus .topic-date {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11rem;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.class-focus .topic-date .field,
+.class-focus .topic-date input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
 .doc-note { display: flex; flex-direction: column; gap: 4px; }
 .doc-title, .doc-note .sub { margin: 0; font-style: italic; font-size: 0.82rem; }
 .doc-title { font-weight: 650; }
@@ -1280,12 +1293,12 @@ body.is-report-print .report-root { display: block; }
 .signal .lamp-green.is-on { background: #22c55e; }
 #entry-percent { width: 100%; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.class-meta { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 7.4rem; gap: 12px; width: 100%; min-width: 0; }
+.class-meta { display: grid; grid-template-columns: 4.6rem minmax(9rem, 13.5rem) 7.4rem; gap: 12px; width: max-content; max-width: 100%; min-width: 0; }
 .class-meta .field { min-width: 0; }
 .class-meta input,
 .class-meta select { min-width: 0; }
 @media (max-width: 480px) {
-  .class-meta { grid-template-columns: 3.4rem minmax(0, 1fr) 6.5rem; gap: 8px; }
+  .class-meta { grid-template-columns: 3.4rem minmax(0, 1fr) 6.5rem; gap: 8px; width: 100%; }
   .class-meta input,
   .class-meta select { padding: 10px 6px; }
 }

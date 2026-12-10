@@ -333,6 +333,7 @@ const FR = {
   "Shared. Send the CSV files to {email}.": "Partagé. Envoyez les fichiers CSV à {email}.",
   "Choose a Google Drive folder below.": "Choisissez un dossier Google Drive ci-dessous.",
   "Sign in on Setup to sync with Google Drive.": "Connectez-vous dans Configuration pour synchroniser avec Google Drive.",
+  "Google is not signed in. Do you want to sign in?": "Google n'est pas connecté. Voulez-vous vous connecter ?",
   "Sync cancelled.": "Synchronisation annulée.",
   "Backup imported.": "Copie importée.",
   "That file is not a Gather CSV.": "Ce fichier n'est pas un CSV de Gather.",

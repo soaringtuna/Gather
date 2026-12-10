@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=10";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=5";
+} from "./model.js?v=11";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=6";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2443,15 +2443,13 @@ function entryDetailsFields(course) {
   const labels = { curriculum: "Curriculum Expectation", skill: "Learning Skill Expectation", behaviour: "Behaviour Expectation" };
   const types = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
   return `<div class="class-focus">
-    <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Current Class Topic (Optional)"))}" aria-label="${esc(t("Topic"))}" value="${esc(session?.topic || "")}" /></label>
-    <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
+    <div class="topic-date">
+      <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Current Class Topic (Optional)"))}" aria-label="${esc(t("Topic"))}" value="${esc(session?.topic || "")}" /></label>
+      <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
+    </div>
     <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="expect-kind" data-kind="${id}" aria-pressed="${kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>
     <label class="field"><select id="focus-expectation" aria-label="${esc(t(labels[kind]))}">${menus[kind]}</select></label>
     ${kind === "curriculum" && focusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
-    ${kind === "curriculum" ? `<div class="doc-note">
-      <p class="doc-title">${esc(t("Active Curriculum Document"))}</p>
-      <p class="sub">${expectationOptions.citation ? `${esc(expectationOptions.citation)}.` : esc(t("This course code does not have a curriculum list loaded yet. Add expectations in Setup."))}</p>
-    </div>` : ""}
   </div>`;
 }
 
@@ -2501,7 +2499,6 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div>${seatNote ? `<p class="sub seat-note">${seatNote}</p>` : ""}`
     : addStudents;
   const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">${esc(t("Select All"))}</button><button type="button" class="ghost" data-action="multi-clear">${esc(t("Clear"))}</button>` : "";
-  const tapNote = `<p class="tap-note">${esc(t(picking ? "Tap a tile to include that student." : "Tap a tile to add entry."))}</p>`;
   const seatControls = `<div class="row seats-row">
         <label class="field">${esc(t("Cols"))}<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
         <label class="field">${esc(t("Rows"))}<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
@@ -2527,7 +2524,7 @@ function seatPlanPanel(course, { picking = false, layout, target, weekStart }) {
               }).join("")}</div>`
             : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`
           : addStudents)
-        : `${tapNote}${tileBlock}${seatControls}`}
+        : `${tileBlock}${seatControls}`}
     </section>`;
 }
 
@@ -2538,10 +2535,10 @@ function renderClass(course) {
   const weekStart = weekStartFor(course);
   if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
   const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
+  const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
   const details = `<section class="panel entry-panel${mode === "multi" ? " is-multi" : ""}">
       <h2>${esc(t("NEW ENTRY DETAILS"))}</h2>
-      ${entryDetailsFields(course)}
-      ${mode === "multi" ? multiEntryPanel(course) : ""}
+      ${course.students.length ? `${entryDetailsFields(course)}${mode === "multi" ? multiEntryPanel(course) : ""}` : addStudents}
     </section>`;
   const goals = `<section class="panel week-plan">
       <h2>${esc(t("DATA COLLECTION GOALS"))}</h2>
@@ -4261,11 +4258,24 @@ function logOutGoogle() {
   showToast("Signed out of Google.");
 }
 
+function openGoogleSetup() {
+  ui.setupOpen = { google: true };
+  scrollSetupFold = "google";
+  const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
+  const hash = course ? hrefFor(course.id, "setup") : "#/setup";
+  if ((location.hash || "#/").split("?")[0] !== hash) location.hash = hash;
+  else render();
+}
+
 async function drivePull({ stay = false } = {}) {
   if (driveBusy) return;
   if (!googleAccountReady()) {
-    if (stay) showToast("Sign in on Setup to sync with Google Drive.");
-    else scrollToGoogleSetup();
+    if (!stay) {
+      scrollToGoogleSetup();
+      return;
+    }
+    const go = await confirmAction(t("Google is not signed in. Do you want to sign in?"), "Sign In");
+    if (go) openGoogleSetup();
     return;
   }
   const folder = storedFolder();
