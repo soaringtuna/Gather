@@ -959,7 +959,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .dock:not(.is-set) input[type="range"] { opacity: 0.45; }
 .back { font-weight: 650; text-decoration: none; color: var(--ink-soft); }
 .expect-kind-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.expect-kind { min-height: 48px; padding: 6px 4px; font-size: 0.92rem; line-height: 1.15; text-align: center; white-space: normal; }
+.expect-kind { min-height: 48px; padding: 6px 4px; line-height: 1.15; text-align: center; white-space: normal; }
+.kind-btn.expect-kind { font-size: 1.3rem; }
 .kind-row, .level-row { display: grid; gap: 8px; }
 .kind-row { grid-template-columns: 1fr 1fr; }
 .kind-btn { min-height: 48px; font-size: 1.05rem; padding: 8px 10px; }
@@ -1332,7 +1333,7 @@ input[type="range"]::-moz-range-thumb { height: 48px; width: 44px; border: 0; bo
   }
   .span-2 { grid-column: auto; }
   .kind-btn { min-height: 48px; font-size: 1rem; }
-  .expect-kind { font-size: 0.78rem; }
+  .kind-btn.expect-kind { font-size: 1.05rem; }
   .level-btn { min-height: 64px; }
   .level-btn b { font-size: 1.35rem; }
   .level-btn small { font-size: 0.68rem; }
