@@ -1,5 +1,5 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, downloadDriveFile, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=22";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=23";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
 import {
@@ -129,7 +129,7 @@ const GUIDE_STEPS = [
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After you are signed in, press the folder button. Google opens a window of your folders. The button shows the folder you select.", page: "setup", fold: "google", target: "#google-folder-name" },
+  { title: "Choose a Drive folder", body: "After you are signed in, Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive. You can also press the folder button and choose a different folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
@@ -3786,6 +3786,86 @@ function rememberFolder(folder) {
   showFolderChoice(saved.name);
 }
 
+function whenGuideClosed() {
+  return new Promise((resolve) => {
+    const ready = () => {
+      if (modalEl.open && modalEl.querySelector(".guide")) {
+        modalEl.addEventListener("close", () => resolve(), { once: true });
+        return;
+      }
+      resolve();
+    };
+    requestAnimationFrame(() => requestAnimationFrame(ready));
+  });
+}
+
+function askCreateGatherFolder() {
+  modalEl.classList.remove("drive-folder", "photo-view");
+  modalEl.innerHTML = `<form method="dialog"><h2>Create a Gather Folder</h2><p>No Gather folder is available yet. Create a folder named Gather in My Drive for your class files?</p><menu class="stack-menu"><button class="primary" value="create" type="submit">Create Folder</button><button class="ghost" value="cancel" type="submit">Not Now</button></menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => resolve(modalEl.returnValue === "create"), { once: true });
+  });
+}
+
+async function useGatherFolder(token, { create = false } = {}) {
+  if (storedFolder()) return;
+  const existing = await findGatherFolder(token);
+  if (existing) {
+    rememberFolder(existing);
+    showToast("Google folder set to Gather.");
+    autoDriveSync();
+    return;
+  }
+  if (!create) return;
+  const created = await createGatherFolder(token);
+  rememberFolder(created);
+  showToast("Created a Gather folder in My Drive.");
+  autoDriveSync();
+}
+
+let gatherOffer = null;
+
+function offerGatherFolder() {
+  if (gatherOffer || storedFolder() || !googleSignedIn()) return gatherOffer;
+  if (sessionStorage.getItem("class-record-gather-folder-declined") === "1") return gatherOffer;
+  gatherOffer = (async () => {
+    const saved = storedGoogleToken();
+    if (saved?.token && canListDrive(saved.scope)) {
+      try {
+        const existing = await findGatherFolder(saved.token);
+        if (existing) {
+          if (!storedFolder()) {
+            rememberFolder(existing);
+            showToast("Google folder set to Gather.");
+            autoDriveSync();
+          }
+          return;
+        }
+      } catch (error) {
+        showToast(error.message || "The Gather folder could not be checked.");
+        return;
+      }
+    }
+    await whenGuideClosed();
+    if (storedFolder() || modalEl.open) return;
+    const allow = await askCreateGatherFolder();
+    if (!allow) {
+      sessionStorage.setItem("class-record-gather-folder-declined", "1");
+      return;
+    }
+    if (await beginDriveFolder("gather-folder")) return;
+    const current = storedGoogleToken();
+    if (!current?.token) return;
+    try {
+      await useGatherFolder(current.token, { create: true });
+    } catch (error) {
+      showToast(error.message || "The Gather folder could not be created.");
+    }
+  })();
+  return gatherOffer;
+}
+
 function refreshGoogleFields() {
   const signIn = document.getElementById("google-sign-in-label");
   const signedIn = googleSignedIn();
@@ -3827,6 +3907,7 @@ function logOutGoogle() {
   if (!googleAccountEmail() && !storedGoogleToken()?.token) return;
   signOutGoogle();
   localStorage.removeItem("class-record-google-folder");
+  sessionStorage.removeItem("class-record-gather-folder-declined");
   refreshGoogleFields();
   showToast("Signed out of Google.");
 }
@@ -5471,8 +5552,16 @@ async function resumeGoogle() {
   const folder = storedFolder();
   if (wantsPull && !result?.error && folder && token?.token && canListDrive(token.scope)) {
     drivePull();
+  } else if (!result?.error && result?.pending === "gather-folder" && canListDrive(result.token?.scope)) {
+    try {
+      await useGatherFolder(result.token.token, { create: true });
+    } catch (error) {
+      showToast(error.message || "The Gather folder could not be created.");
+    }
   } else if (!result?.error && result?.pending === "folder" && canListDrive(result.token?.scope)) {
     chooseDriveFolder(document.getElementById("google-folder-name"));
+  } else if (!result?.error && !folder) {
+    offerGatherFolder();
   } else if (!result?.error && folder && token?.token && canListDrive(token.scope)) {
     autoDriveSync();
   }

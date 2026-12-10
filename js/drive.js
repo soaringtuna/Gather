@@ -238,10 +238,10 @@ export function canListDrive(scope = "") {
   return String(scope || "").split(/\s+/).includes(DRIVE_FILE);
 }
 
-export function beginDriveFolder() {
+export function beginDriveFolder(pending = "folder") {
   const saved = storedGoogleToken();
   if (canListDrive(saved?.scope || "")) return Promise.resolve(false);
-  return redirectFor(FOLDER_SCOPE, "folder", "consent", false).then(() => true);
+  return redirectFor(FOLDER_SCOPE, pending, "consent", false).then(() => true);
 }
 
 function emailFromIdToken(idToken) {
@@ -354,6 +354,37 @@ export function pickDriveFolder(token) {
 
 function driveQueryName(name) {
   return String(name).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+export async function findGatherFolder(token) {
+  const url = new URL("https://www.googleapis.com/drive/v3/files");
+  url.searchParams.set("q", `name = '${driveQueryName("Gather")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+  url.searchParams.set("fields", "files(id,name)");
+  url.searchParams.set("pageSize", "1");
+  url.searchParams.set("spaces", "drive");
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw await driveFailure(response, "The Gather folder could not be checked.");
+  const file = (await response.json()).files?.[0];
+  return file?.id ? { id: file.id, name: file.name || "Gather" } : null;
+}
+
+export async function createGatherFolder(token) {
+  const response = await fetch("https://www.googleapis.com/drive/v3/files", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "Gather",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: ["root"],
+    }),
+  });
+  if (!response.ok) throw await driveFailure(response, "The Gather folder could not be created.");
+  const file = await response.json();
+  if (!file?.id) throw new Error("The Gather folder could not be created.");
+  return { id: file.id, name: file.name || "Gather" };
 }
 
 async function uploadCsv(token, folderId, name, csv) {
