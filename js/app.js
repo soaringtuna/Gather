@@ -1,8 +1,8 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=20";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=21";
 import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=23";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=16";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=17";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=12";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=7";
+} from "./model.js?v=13";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=8";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -116,8 +116,8 @@ function codeFromCourseSelect() {
   return catalogueCode(field.value) || catalogueCode(document.getElementById("code-search")?.value);
 }
 
-function showToast(message) {
-  toastEl.textContent = t(message);
+function showToast(message, vars) {
+  toastEl.textContent = t(message, vars);
   toastEl.dataset.show = "true";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -131,7 +131,7 @@ const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
-  { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, or include the specific expectations too.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
+  { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Choose a Drive folder", body: "After you are signed in, Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
@@ -1041,18 +1041,35 @@ function chooseListMode(heading, detail, labels = {}) {
   });
 }
 
+function tellUser(title, message, vars) {
+  modalEl.classList.remove("note-picker", "guide-dialog");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t(title))}</h2><p>${esc(t(message, vars))}</p><menu><button class="primary" value="ok" type="submit">${esc(t("Close"))}</button></menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => resolve(), { once: true });
+  });
+}
+
 function chooseExpectationDepth(hasSpecific) {
   const note = hasSpecific ? "" : `<p>${esc(t("Specific expectations are not available for this course code yet."))}</p>`;
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Load Expectations"))}</h2><p>${esc(t("Load just the overall expectations, or also include the specific expectations?"))}</p>${note}<menu class="stack-menu">
+  const off = hasSpecific ? "" : "disabled";
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Load Expectations"))}</h2><p>${esc(t("Load overall expectations, specific expectations, or both?"))}</p>${note}<menu class="stack-menu">
     <button class="primary" value="overall" type="submit">${esc(t("Overall Expectations"))}</button>
-    <button class="primary" value="specific" type="submit" ${hasSpecific ? "" : "disabled"}>${esc(t("Overall And Specific Expectations"))}</button>
+    <button class="primary" value="specific" type="submit" ${off}>${esc(t("Specific Expectations"))}</button>
+    <button class="primary" value="both" type="submit" ${off}>${esc(t("Both"))}</button>
     <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
+    let choice = "";
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.value === "overall" || button.value === "specific" || button.value === "both" || button.value === "cancel") choice = button.value;
+      });
+    });
     modalEl.addEventListener("close", () => {
-      const value = modalEl.returnValue;
-      resolve(value === "overall" || value === "specific" ? value : null);
+      const value = choice || modalEl.returnValue;
+      resolve(value === "overall" || value === "specific" || value === "both" ? value : null);
     }, { once: true });
   });
 }
@@ -1232,8 +1249,13 @@ function applyCatalogueExpectations(course, options = {}) {
   return true;
 }
 
-function curriculumLines(payload, includeSpecific) {
-  return (payload.items || []).filter((item) => includeSpecific || !item.specific).map((item) => ({
+function curriculumLines(payload, depth) {
+  const includeSpecific = depth === "specific" || depth === "both";
+  return (payload.items || []).filter((item) => {
+    if (depth === "specific") return Boolean(item.specific);
+    if (depth === "both") return true;
+    return !item.specific;
+  }).map((item) => ({
     id: item.id,
     label: item.label,
     detail: item.detail || item.label,
@@ -4659,8 +4681,9 @@ async function onClick(event) {
         };
         showToast("The curriculum site did not respond. The list saved in the app was used.");
       } else {
+        await new Promise((resolve) => setTimeout(resolve, 0));
         loadingExpectations = false;
-        showToast(error.message || `No expectations were found in the curriculum document for ${code}.`);
+        await tellUser("No Curriculum Found", "No curriculum was found for {code}. Add your expectations manually, or use a different course code.", { code });
         return;
       }
     }
@@ -4673,10 +4696,10 @@ async function onClick(event) {
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (!payload?.items?.length) {
       loadingExpectations = false;
-      showToast(t("No expectations were found in the curriculum document for {code}.", { code }));
+      await tellUser("No Curriculum Found", "No curriculum was found for {code}. Add your expectations manually, or use a different course code.", { code });
       return;
     }
-    const choice = payload.hasSpecific ? await chooseExpectationDepth(true) : "overall";
+    const choice = await chooseExpectationDepth(Boolean(payload.hasSpecific));
     if (!choice) {
       loadingExpectations = false;
       return;
@@ -4688,7 +4711,7 @@ async function onClick(event) {
     }
     const curriculum = {
       citation: payload.citation || "",
-      items: curriculumLines(payload, choice === "specific"),
+      items: curriculumLines(payload, choice),
     };
     course.code = code;
     const catalogue = findOntarioCourse(course.code);
@@ -4698,12 +4721,16 @@ async function onClick(event) {
     }
     if (!applyCatalogueExpectations(course, { mode, existing, curriculum })) {
       loadingExpectations = false;
-      showToast(t("No expectations were found in the curriculum document for {code}.", { code }));
+      await tellUser("No Curriculum Found", "No curriculum was found for {code}. Add your expectations manually, or use a different course code.", { code });
       return;
     }
     persist();
-    const depth = choice === "specific" ? "Overall and specific expectations" : "Overall expectations";
-    showToast(mode === "add" ? `${depth} added for ${course.code}.` : `${depth} loaded for ${course.code}.`);
+    const loaded = {
+      overall: ["Overall expectations added for {code}.", "Overall expectations loaded for {code}."],
+      specific: ["Specific expectations added for {code}.", "Specific expectations loaded for {code}."],
+      both: ["Overall and specific expectations added for {code}.", "Overall and specific expectations loaded for {code}."],
+    }[choice];
+    showToast(loaded[mode === "add" ? 0 : 1], { code: course.code });
     scrollSetupFold = "expectations";
     render();
     setTimeout(() => { loadingExpectations = false; }, 0);
@@ -5398,6 +5425,7 @@ function onChange(event) {
     const columns = Number(target.value);
     if (columns >= 2 && columns <= 8) {
       course.seatColumns = columns;
+      course.seatColumnsSet = true;
       persist();
       render();
     }
@@ -5407,6 +5435,7 @@ function onChange(event) {
     const rows = Number(target.value);
     if (rows >= 1 && rows <= 8) {
       course.seatRows = rows;
+      course.seatColumnsSet = true;
       persist();
       render();
     }

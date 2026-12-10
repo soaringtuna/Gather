@@ -1,6 +1,11 @@
 import { defaultExpectations, uid } from "./model.js";
 
 const KEY = "participation-record-v1";
+const DEFAULT_SEAT_COLUMNS = 6;
+
+function automaticSeatRows(count, columns) {
+  return Math.max(1, Math.min(8, Math.ceil(count / columns) || 1));
+}
 
 function normalizeStudent(raw, index) {
   const seat = Number(raw?.seat);
@@ -52,7 +57,6 @@ function normalizeEntry(raw) {
 
 export function normalizeCourse(raw) {
   const grade = Number(raw?.grade);
-  const columns = Number(raw?.seatColumns);
   const hadExpectations = Array.isArray(raw?.expectations);
   const sourceExpectations = hadExpectations
     ? raw.expectations.map(normalizeExpectation).filter(Boolean)
@@ -102,8 +106,7 @@ export function normalizeCourse(raw) {
     semesterLabel: String(raw?.semesterLabel || "").trim(),
     period: ["1", "2", "3", "4", "5"].includes(String(raw?.period || "")) ? String(raw.period) : "",
     sample: Boolean(raw?.sample),
-    seatColumns: columns >= 2 && columns <= 8 ? columns : 4,
-    seatRows: Number(raw?.seatRows) >= 1 && Number(raw?.seatRows) <= 8 ? Math.round(Number(raw.seatRows)) : Math.max(1, Math.min(8, Math.ceil(students.length / (columns >= 2 && columns <= 8 ? columns : 4)) || 1)),
+    ...seatGrid(raw, students.length),
     weeklyTarget: Number.isInteger(Number(raw?.weeklyTarget)) && Number(raw.weeklyTarget) > 0 ? Math.min(5, Number(raw.weeklyTarget)) : 0,
     weekStart: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStart || "")) ? String(raw.weekStart) : "",
     weekStartManual: Boolean(raw?.weekStartManual),
@@ -120,6 +123,22 @@ export function normalizeCourse(raw) {
     deletedStudentIds,
     entries: normalizedEntries.filter((entry) => entry && !removedEntries.has(entry.id) && !removedStudents.has(entry.studentId)),
     marks: raw?.marks && typeof raw.marks === "object" ? raw.marks : {},
+  };
+}
+
+function seatGrid(raw, studentCount) {
+  const storedColumns = Number(raw?.seatColumns);
+  const storedRows = Number(raw?.seatRows);
+  const columnsInRange = storedColumns >= 2 && storedColumns <= 8;
+  const rowsInRange = storedRows >= 1 && storedRows <= 8;
+  const columnsSet = Boolean(raw?.seatColumnsSet);
+  const previousDefaultRows = automaticSeatRows(studentCount, 4);
+  const stillInitialLayout = !columnsSet && !raw?.seatLocked && (!columnsInRange || storedColumns === 4) && (!rowsInRange || Math.round(storedRows) === previousDefaultRows);
+  const columns = stillInitialLayout || !columnsInRange ? DEFAULT_SEAT_COLUMNS : storedColumns;
+  return {
+    seatColumns: columns,
+    seatRows: stillInitialLayout || !rowsInRange ? automaticSeatRows(studentCount, columns) : Math.round(storedRows),
+    seatColumnsSet: columnsSet || stillInitialLayout,
   };
 }
 

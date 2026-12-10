@@ -52,6 +52,7 @@ const COLUMNS = [
   "seatLocked",
   "sinceSnapshot",
   "sinceCheckpointId",
+  "seatColumnsSet",
 ];
 
 function cell(value) {
@@ -97,7 +98,8 @@ export function stateToCsv(state) {
       semester: course.semesterLabel || "",
       period: course.period || "",
       sample: course.sample ? "1" : "",
-      seatColumns: course.seatColumns || 4,
+      seatColumns: course.seatColumns || 6,
+      seatColumnsSet: course.seatColumnsSet ? "1" : "",
       seatRows: course.seatRows || "",
       weeklyTarget: course.weeklyTarget || "",
       weekStart: course.weekStart || "",
@@ -278,7 +280,7 @@ export function stateFromCsv(text) {
         semesterLabel: "",
         period: "",
         sample: false,
-        seatColumns: 4,
+        seatColumns: 6,
         seatRows: "",
         weeklyTarget: "",
         weekStart: "",
@@ -308,8 +310,9 @@ export function stateFromCsv(text) {
       course.semesterLabel = value(record, "semester");
       course.period = value(record, "period");
       course.sample = value(record, "sample") === "1";
-      course.seatColumns = Number(value(record, "seatColumns")) || 4;
+      course.seatColumns = Number(value(record, "seatColumns")) || 6;
       course.seatRows = Number(value(record, "seatRows")) || "";
+      course.seatColumnsSet = value(record, "seatColumnsSet") === "1";
       course.weeklyTarget = Number(value(record, "weeklyTarget")) || 0;
       course.weekStart = value(record, "weekStart");
       course.weekStartManual = value(record, "weekStartManual") === "1";
