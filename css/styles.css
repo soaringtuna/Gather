@@ -438,20 +438,32 @@ h2 { font-size: 1.05rem; }
   background: #fff;
   color: #000;
 }
-.hall-reasons .kind-btn[aria-pressed="false"],
-.hall-reasons .kind-btn[aria-pressed="false"]:hover {
-  background: #fff;
-  color: #121417;
-  border-color: #121417;
-}
-.hall-reasons .kind-btn[aria-pressed="true"],
-.hall-reasons .kind-btn[aria-pressed="true"]:hover {
-  background: #000;
-  border-color: #000;
+.hall-reasons { display: flex; flex-wrap: wrap; gap: 8px; }
+.hall-reason {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: transparent;
   color: #fff;
 }
-.hall-reasons { display: flex; flex-wrap: wrap; gap: 8px; }
-.hall-reasons .kind-btn { flex: 1 1 7rem; }
+.hall-reason svg { width: 28px; height: 28px; display: block; }
+.seat-plan.is-hall .hall-reason[aria-pressed="false"],
+.seat-plan.is-hall .hall-reason[aria-pressed="false"]:hover {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.75);
+}
+.seat-plan.is-hall .hall-reason[aria-pressed="true"],
+.seat-plan.is-hall .hall-reason[aria-pressed="true"]:hover {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
 .hall-list { display: flex; flex-direction: column; gap: 8px; }
 .hall-row {
   display: flex;
@@ -1466,7 +1478,7 @@ body.is-report-print .report-root { display: block; }
 #modal form { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 #modal menu { display: flex; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; }
 #modal menu.stack-menu { flex-direction: column; align-items: stretch; }
-#modal menu.stack-menu button { width: 100%; }
+#modal menu.stack-menu button { width: 100%; text-align: center; }
 #modal.guide-dialog {
   width: min(560px, calc(100vw - 32px));
   height: fit-content;

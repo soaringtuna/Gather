@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=18";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=13";
+} from "./model.js?v=21";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=16";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2601,7 +2601,7 @@ function seatLockButton(locked) {
 }
 
 const HALL_REASONS = [
-  ["bathroom", "Bathroom"],
+  ["bathroom", "Personal Needs"],
   ["administrative", "Administrative"],
   ["other", "Other"],
 ];
@@ -2774,7 +2774,7 @@ function hallReportBlock(course, student) {
 function chooseReturnEstimate(name) {
   const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
   modalEl.classList.remove("note-picker", "guide-dialog");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<button class="ghost" value="now" type="submit">${esc(t("Keep This Time"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button></menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
     let choice = "";
@@ -2852,12 +2852,24 @@ function ensureHallClock() {
   }, 1000);
 }
 
+function hallReasonIcon(id) {
+  const paths = {
+    bathroom: `<circle cx="12" cy="7" r="3.1" fill="currentColor"/><path fill="currentColor" d="M6.2 20.5v-1c0-3 2.5-5.1 5.8-5.1s5.8 2.1 5.8 5.1v1H6.2z"/>`,
+    administrative: `<path fill="currentColor" d="M8 3.5h8a1.5 1.5 0 0 1 1.5 1.5h.8A1.7 1.7 0 0 1 20 6.7v12.1a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 18.8V6.7A1.7 1.7 0 0 1 5.7 5h.8A1.5 1.5 0 0 1 8 3.5zm.4 1.6v1.2h7.2V5.1H8.4zM7.2 9.2h9.6v1.6H7.2V9.2zm0 3.4h9.6V14H7.2v-1.4zm0 3.3h6.2v1.6H7.2v-1.6z"/>`,
+    other: `<circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/>`,
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[id] || paths.other}</svg>`;
+}
+
+function hallReasonButtons() {
+  const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
+  ui.hallReason = reason;
+  return `<div class="hall-reasons" role="group" aria-label="${esc(t("Reason"))}">${HALL_REASONS.map(([id, label]) => `<button type="button" class="hall-reason" data-action="hall-reason" data-reason="${id}" aria-pressed="${id === reason ? "true" : "false"}" aria-label="${esc(t(label))}" title="${esc(t(label))}">${hallReasonIcon(id)}</button>`).join("")}</div>`;
+}
+
 function renderHall(course) {
   const layout = seatLayout(course);
   const weekStart = weekStartFor(course);
-  const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
-  ui.hallReason = reason;
-  const reasons = `<div class="hall-reasons" role="group" aria-label="${esc(t("Reason"))}">${HALL_REASONS.map(([id, label]) => `<button type="button" class="kind-btn hall-reason" data-action="hall-reason" data-reason="${id}" aria-pressed="${id === reason ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>`;
   const today = todayISO();
   const grouped = new Map();
   for (const pass of coursePasses(course)) {
@@ -2875,10 +2887,6 @@ function renderHall(course) {
     : `<p class="sub">${esc(t("No out-of-class records yet."))}</p>`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
-    <section class="panel hall-panel">
-      <p class="sub">${esc(t("Choose a reason, then tap a student who is leaving. Tap that student again when they return."))}</p>
-      ${reasons}
-    </section>
     ${seatPlanPanel(course, { hall: true, layout, weekStart })}
     <section class="panel"><h2>${esc(t("Today"))}</h2>${log}</section>
   </div>`;
@@ -2921,7 +2929,9 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
     ? `<div class="floor-slot"><div class="floor-fit" style="--cols:${layout.columns};--rows:${layout.rows}"><div class="floor">${tiles}</div></div></div>${seatNote ? `<p class="sub seat-note">${seatNote}</p>` : ""}`
     : addStudents;
   const pickButtons = picking ? `<button type="button" class="ghost" data-action="multi-all">${esc(t("Select All"))}</button><button type="button" class="ghost" data-action="multi-clear">${esc(t("Clear"))}</button>` : "";
-  const seatControls = `<div class="row seats-row">
+  const seatControls = hall
+    ? ""
+    : `<div class="row seats-row">
         <label class="field">${esc(t("Cols"))}<input id="seat-columns" type="number" min="2" max="8" value="${layout.columns}" ${course.seatLocked ? "disabled" : ""} /></label>
         <label class="field">${esc(t("Rows"))}<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
         ${pickButtons}
@@ -2945,6 +2955,7 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
           <button type="button" class="ghost" data-action="toggle-student-view">${esc(t(listView ? "TILE VIEW" : "LIST VIEW"))}</button>
         </div>
       </div>
+      ${hall ? hallReasonButtons() : ""}
       ${listView
         ? (course.students.length ? listBody : addStudents)
         : `${tileBlock}${seatControls}`}
