@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=26";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=21";
+} from "./model.js?v=29";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=24";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2693,16 +2693,54 @@ function hallReasonBits(byReason) {
     .map(([id, label]) => t(`${label} {count}`, { count: byReason[id] }));
 }
 
+function hourOfDayLabel(hour) {
+  if (getLang() === "fr") return new Intl.DateTimeFormat("fr-CA", { hour: "numeric" }).format(new Date(2026, 0, 1, hour, 0, 0));
+  const suffix = hour < 12 ? "AM" : "PM";
+  return `${hour % 12 || 12} ${suffix}`;
+}
+
+function usualOutHour(passes) {
+  const byHour = new Map();
+  for (const pass of passes) {
+    const start = Date.parse(pass?.outAt);
+    if (!Number.isFinite(start)) continue;
+    const hour = new Date(start).getHours();
+    const bucket = byHour.get(hour) || { count: 0, span: 0 };
+    bucket.count += 1;
+    bucket.span += passSpan(pass);
+    byHour.set(hour, bucket);
+  }
+  let usual = null;
+  for (const [hour, bucket] of byHour) {
+    const ahead = !usual
+      || bucket.count > usual.count
+      || (bucket.count === usual.count && bucket.span > usual.span)
+      || (bucket.count === usual.count && bucket.span === usual.span && hour < usual.hour);
+    if (ahead) usual = { hour, count: bucket.count, span: bucket.span };
+  }
+  return usual ? usual.hour : null;
+}
+
 function outTimeTable(course, studentId) {
   const passes = passesForStudent(course, studentId);
   const totals = hallTotals(passes);
+  const days = new Set(passes.map((pass) => pass.date).filter(Boolean)).size;
   const time = totals.count ? formatStay(totals.span) : t("{count} min", { count: 0 });
-  const countLabel = t(totals.count === 1 ? "{count} time" : "{count} times", { count: totals.count });
-  const reasons = hallReasonBits(totals.byReason).join(" · ");
-  const open = passes.some((pass) => !pass.inAt);
-  const reasonText = reasons ? `${reasons}${open ? t(" · out now") : ""}` : "—";
-  const label = t(totals.count === 1 ? "{count} time out of class · {time}" : "{count} times out of class · {time}", { count: totals.count, time });
-  return `<div class="out-time"><table aria-label="${esc(label)}"><tr><td title="${esc(countLabel)}">${esc(String(totals.count))}</td><td title="${esc(time)}">${esc(time)}</td><td title="${esc(reasonText)}">${esc(reasonText)}</td></tr></table></div>`;
+  const average = days ? formatStay(totals.span / days) : "—";
+  const hour = usualOutHour(passes);
+  const hourText = hour == null ? "—" : hourOfDayLabel(hour);
+  const timeTitle = t("Total time out of class: {time}", { time });
+  const daysTitle = t(days === 1 ? "{count} day with time out of class" : "{count} days with time out of class", { count: days });
+  const averageTitle = days ? t("Average {time} on days with time out of class", { time: average }) : t("No average yet");
+  const hourTitle = hour == null ? t("No usual hour out of class") : t("Most often out at {hour}", { hour: hourText });
+  const label = t("Out of class: {time} total, {days} days, average {average}, most often {hour}", { time, days, average, hour: hourText });
+  const cells = [
+    ["Total", time, timeTitle],
+    ["Days", String(days), daysTitle],
+    ["Avg", average, averageTitle],
+    ["Common", hourText, hourTitle],
+  ].map(([heading, value, title]) => `<td title="${esc(title)}"><span>${esc(t(heading))}</span><strong>${esc(value)}</strong></td>`).join("");
+  return `<div class="out-time"><table aria-label="${esc(label)}"><tr>${cells}</tr></table></div>`;
 }
 
 function hallRosterLine(course, studentId) {
@@ -4059,7 +4097,7 @@ function averageLevel(entries) {
 
 function behaviourSignal(entries) {
   const average = averageLevel(entries);
-  if (average == null) return { tone: "", label: t("No behaviour level yet") };
+  if (average == null) return { tone: "green", label: t("Behaviour signal {color}. No behaviour entries yet", { color: t("Green") }) };
   const rounded = Math.round(average);
   const tone = rounded >= 3 ? "green" : rounded === 2 ? "yellow" : "red";
   const name = tone === "green" ? "Green" : tone === "yellow" ? "Yellow" : "Red";

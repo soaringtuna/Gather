@@ -1470,8 +1470,6 @@ body.is-report-print .report-root { display: block; }
   grid-column: 1 / 4;
   grid-row: 2;
   align-self: stretch;
-  height: 0;
-  min-height: 100%;
   min-width: 0;
   display: flex;
   box-sizing: border-box;
@@ -1481,21 +1479,33 @@ body.is-report-print .report-root { display: block; }
   overflow: hidden;
 }
 .out-time table { width: 100%; height: 100%; border-collapse: collapse; background: #fff; table-layout: fixed; }
-.out-time td:nth-child(1) { width: 18%; }
-.out-time td:nth-child(2) { width: 30%; }
-.out-time td:nth-child(3) { width: 52%; }
 .out-time td {
+  width: 25%;
   border-right: 1px solid #c5c9d1;
   background: #fff;
   color: var(--ink);
   text-align: center;
-  padding: 0 4px;
-  font-size: 0.75rem;
+  padding: 2px 1px;
+  line-height: 1.05;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.out-time td span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.52rem;
   font-weight: 700;
-  line-height: 1.1;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.out-time td strong {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .out-time td:last-child { border-right: 0; }
 .tally span.signal,
