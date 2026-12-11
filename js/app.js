@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=29";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=24";
+} from "./model.js?v=30";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=25";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -76,6 +76,8 @@ const tools = {
   timerDraft: null,
   wordTopic: "",
   word: "",
+  studentMode: "pick",
+  orderIds: [],
 };
 let toastTimer = 0;
 let drag = null;
@@ -1954,7 +1956,7 @@ function setTimerDuration(seconds) {
   render();
 }
 
-function numberWheel({ id, label, min, max, value }) {
+function numberWheel({ id, label, min, max, value, axis = "y" }) {
   const low = Math.round(Number(min) || 0);
   const high = Math.max(low, Math.round(Number(max) || low));
   const current = Math.min(high, Math.max(low, Math.round(Number(value) || low)));
@@ -1962,7 +1964,8 @@ function numberWheel({ id, label, min, max, value }) {
   for (let number = low; number <= high; number += 1) {
     items.push(`<button type="button" class="wheel-item${number === current ? " is-selected" : ""}" data-value="${number}" tabindex="-1">${number}</button>`);
   }
-  return `<div class="wheel-field"><span class="wheel-label" id="${id}-label">${esc(t(label))}</span><div class="wheel" data-wheel="${id}" role="spinbutton" tabindex="0" aria-labelledby="${id}-label" aria-valuemin="${low}" aria-valuemax="${high}" aria-valuenow="${current}"><div class="wheel-list">${items.join("")}</div></div></div>`;
+  const horizontal = axis === "x" ? " is-horizontal" : "";
+  return `<div class="wheel-field${horizontal}"><span class="wheel-label" id="${id}-label">${esc(t(label))}</span><div class="wheel${horizontal}" data-wheel="${id}" role="spinbutton" tabindex="0" aria-labelledby="${id}-label" aria-valuemin="${low}" aria-valuemax="${high}" aria-valuenow="${current}"><div class="wheel-list">${items.join("")}</div></div></div>`;
 }
 
 let aligningWheels = false;
@@ -1983,17 +1986,42 @@ function rememberWheel(wheel) {
   } else if (id === "number-min") tools.numberMin = value;
   else if (id === "number-max") tools.numberMax = value;
   else if (id === "timer-minutes" || id === "timer-seconds") {
-    const base = tools.timerDraft ?? tools.timerSet;
+    const base = tools.timerSet;
     const minutes = id === "timer-minutes" ? value : wheelNumber("timer-minutes", Math.floor(base / 60));
     const seconds = id === "timer-seconds" ? value : wheelNumber("timer-seconds", base % 60);
-    tools.timerDraft = Math.min(180, minutes) * 60 + Math.min(59, seconds);
+    applyTimerDuration(Math.min(180, minutes) * 60 + Math.min(59, seconds));
   }
 }
 
+function applyTimerDuration(seconds) {
+  const next = Math.max(0, Math.round(seconds));
+  stopTimer();
+  tools.timerDone = false;
+  tools.timerDraft = null;
+  tools.timerSet = next;
+  tools.timerLeft = next;
+  const readout = document.getElementById("tool-timer");
+  if (readout) {
+    readout.textContent = clockText(next);
+    readout.closest(".tool-stage")?.classList.remove("is-done");
+  }
+  document.querySelectorAll("[data-action='set-timer']").forEach((button) => {
+    button.classList.toggle("is-selected", Number(button.dataset.seconds) === next);
+  });
+}
+
 function centerInList(list, item) {
-  if (!list.clientHeight) return;
+  const horizontal = Boolean(list.closest(".wheel")?.classList.contains("is-horizontal"));
+  if (horizontal) {
+    if (!list.clientWidth) return false;
+    const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+    list.scrollLeft = left - (list.clientWidth - item.offsetWidth) / 2;
+    return true;
+  }
+  if (!list.clientHeight) return false;
   const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
   list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2;
+  return true;
 }
 
 function selectWheelItem(item, { scroll = true } = {}) {
@@ -2025,11 +2053,12 @@ function onWheelScroll(event) {
   const wheel = list.closest(".wheel");
   const items = [...list.querySelectorAll(".wheel-item")];
   if (!wheel || !items.length) return;
-  const mid = list.scrollTop + list.clientHeight / 2;
+  const horizontal = wheel.classList.contains("is-horizontal");
+  const mid = horizontal ? list.scrollLeft + list.clientWidth / 2 : list.scrollTop + list.clientHeight / 2;
   let best = items[0];
   let bestDist = Infinity;
   for (const item of items) {
-    const center = item.offsetTop + item.offsetHeight / 2;
+    const center = horizontal ? item.offsetLeft + item.offsetWidth / 2 : item.offsetTop + item.offsetHeight / 2;
     const dist = Math.abs(center - mid);
     if (dist < bestDist) {
       best = item;
@@ -2039,14 +2068,19 @@ function onWheelScroll(event) {
   if (!best.classList.contains("is-selected")) selectWheelItem(best, { scroll: false });
 }
 
-function alignWheels() {
+function alignWheels(attempt = 0) {
   aligningWheels = true;
+  let waiting = false;
   document.querySelectorAll(".wheel").forEach((wheel) => {
     const list = wheel.querySelector(".wheel-list");
     const selected = list?.querySelector(".is-selected");
     if (!list || !selected) return;
-    centerInList(list, selected);
+    if (!centerInList(list, selected)) waiting = true;
   });
+  if (waiting && attempt < 8) {
+    requestAnimationFrame(() => alignWheels(attempt + 1));
+    return;
+  }
   requestAnimationFrame(() => {
     aligningWheels = false;
   });
@@ -2102,6 +2136,18 @@ function activeTool() {
   return TOOL_TABS.some(([id]) => id === tools.open) ? tools.open : "picker";
 }
 
+function toolDisplayName(student, students) {
+  const first = studentFirstName(student);
+  const same = students.filter((item) => studentFirstName(item).toLowerCase() === first.toLowerCase());
+  if (same.length < 2) return first;
+  const initial = String(student?.lastName || "").trim().charAt(0);
+  return initial ? `${first} ${initial.toUpperCase()}.` : first;
+}
+
+function modeToggle(action, modes, current) {
+  return `<div class="mode-toggle" role="group">${modes.map(([id, label]) => `<button type="button" data-action="${action}" data-mode="${id}" aria-pressed="${current === id ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>`;
+}
+
 function renderTools(course) {
   const students = course ? sortedStudents(course) : [];
   const needClass = `<p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="${course ? hrefFor(course.id, "setup") : "#/setup"}">${esc(t("Setup"))}</a>`;
@@ -2109,10 +2155,14 @@ function renderTools(course) {
     ? needClass
     : !students.length
       ? `<p>${esc(t("Add students in Setup, then pick from the list."))}</p>`
-      : `<button type="button" class="tool-stage${tools.lastStudent ? " is-landed" : ""}" data-action="pick-student" aria-live="polite"><p class="tool-kicker">${esc(t("Student"))}</p><p class="tool-name" id="student-spin">${esc(tools.lastStudent || t("Select Student"))}</p></button>
-        <div class="picker-names">${students.map((student) => `<span class="${tools.pickedIds.includes(student.id) ? "is-picked" : ""}">${esc(studentName(student))}</span>`).join("")}</div>
-        <button type="button" class="ghost full-button" data-action="reset-student-picks">${esc(t("Start Over"))}</button>
-        <p class="sub">${esc(t("{picked} of {total} picked this round.", { picked: tools.pickedIds.length, total: students.length }))}</p>`;
+      : `${modeToggle("student-mode", [["pick", "Pick One"], ["order", "Class Order"]], tools.studentMode)}
+        ${tools.studentMode === "order"
+          ? `<button type="button" class="tool-stage" data-action="shuffle-order" aria-live="polite"><p class="tool-kicker">${esc(t("Class Order"))}</p><p class="tool-name">${esc(t(tools.orderIds.length ? "Shuffle Again" : "Shuffle"))}</p></button>
+            ${tools.orderIds.length ? `<ol class="order-list">${tools.orderIds.filter((id) => studentById(course, id)).map((id, index) => `<li data-order="${esc(id)}"><span class="order-index">${index + 1}</span><span>${esc(toolDisplayName(studentById(course, id), students))}</span></li>`).join("")}</ol><p class="sub">${esc(t("Drag a name to change the order."))}</p>` : ""}`
+          : `<button type="button" class="tool-stage${tools.lastStudent ? " is-landed" : ""}" data-action="pick-student" aria-live="polite"><p class="tool-kicker">${esc(t("Student"))}</p><p class="tool-name" id="student-spin">${esc(tools.lastStudent || t("Select Student"))}</p></button>
+            <div class="picker-names">${students.map((student) => `<span class="${tools.pickedIds.includes(student.id) ? "is-picked" : ""}">${esc(toolDisplayName(student, students))}</span>`).join("")}</div>
+            <button type="button" class="ghost full-button" data-action="reset-student-picks">${esc(t("Start Over"))}</button>
+            <p class="sub">${esc(t("{picked} of {total} picked this round.", { picked: tools.pickedIds.length, total: students.length }))}</p>`}`;
   const liveGroups = tools.groups
     .map((ids) => ids.map((id) => studentById(course, id)).filter(Boolean))
     .filter((group) => group.length);
@@ -2120,37 +2170,34 @@ function renderTools(course) {
     ? needClass
     : !students.length
       ? `<p>${esc(t("Add students in Setup, then make groups."))}</p>`
-      : `<div class="group-choice">
-          <label class="check"><input type="radio" name="group-mode" value="groups" ${tools.groupMode === "size" ? "" : "checked"} /> ${esc(t("Number of Groups"))}</label>
-          <label class="check"><input type="radio" name="group-mode" value="size" ${tools.groupMode === "size" ? "checked" : ""} /> ${esc(t("Students in a Group"))}</label>
-        </div>
-        ${numberWheel({ id: "group-count", label: tools.groupMode === "size" ? "Students in a Group" : "Number of Groups", min: tools.groupMode === "size" ? 1 : 2, max: Math.max(tools.groupMode === "size" ? 1 : 2, students.length), value: tools.groupMode === "size" ? tools.groupSize : tools.groupCount })}
+      : `${modeToggle("group-mode-set", [["groups", "Number of Groups"], ["size", "Students in a Group"]], tools.groupMode === "size" ? "size" : "groups")}
+        ${numberWheel({ id: "group-count", label: tools.groupMode === "size" ? "Students in a Group" : "Number of Groups", min: tools.groupMode === "size" ? 1 : 2, max: Math.max(tools.groupMode === "size" ? 1 : 2, students.length), value: tools.groupMode === "size" ? tools.groupSize : tools.groupCount, axis: "x" })}
         <button type="button" class="primary full-button" data-action="make-groups">${esc(t("Make Groups"))}</button>
-        ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>${esc(t("Group {n}", { n: index + 1 }))}</h3><ul>${group.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></article>`).join("")}</div>
-        <div class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></div>
-        <button type="button" class="primary full-button" data-action="pick-group">${esc(t("Pick a Group"))}</button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}`;
+        ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>${esc(t("Group {n}", { n: index + 1 }))}</h3><ul>${group.map((student) => `<li>${esc(toolDisplayName(student, students))}</li>`).join("")}</ul></article>`).join("")}</div>
+        <button type="button" class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" data-action="pick-group" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}`;
   const timerShown = tools.timerDraft ?? tools.timerSet;
   const timerMinutes = Math.floor(timerShown / 60);
   const timerSeconds = timerShown % 60;
-  const timerBody = `<div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds && tools.timerDraft == null ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
-    <div class="wheel-row">
-      ${numberWheel({ id: "timer-minutes", label: "Minutes", min: 0, max: 180, value: timerMinutes })}
-      ${numberWheel({ id: "timer-seconds", label: "Seconds", min: 0, max: 59, value: timerSeconds })}
+  const timerBody = `<div class="timer-layout">
+      <div class="wheel-row">
+        ${numberWheel({ id: "timer-minutes", label: "Minutes", min: 0, max: 180, value: timerMinutes })}
+        ${numberWheel({ id: "timer-seconds", label: "Seconds", min: 0, max: 59, value: timerSeconds })}
+      </div>
+      <div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds && tools.timerDraft == null ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
     </div>
-    <button type="button" class="ghost full-button" data-action="set-custom-timer">${esc(t("Set Custom Time"))}</button>
     <div class="tool-stage${tools.timerDone ? " is-done" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t(tools.timerDone ? "Time is up" : "Timer"))}</p><p class="tool-name" id="tool-timer">${clockText(timerRemaining())}</p></div>
     <button type="button" class="primary full-button" id="timer-toggle" data-action="toggle-timer">${esc(t(tools.timerRunning ? "Pause" : "Start"))}</button>
     <button type="button" class="ghost full-button" data-action="reset-timer">${esc(t("Reset"))}</button>`;
-  const numberBody = `<div class="wheel-row">
-      ${numberWheel({ id: "number-min", label: "From", min: 0, max: 100, value: tools.numberMin })}
-      ${numberWheel({ id: "number-max", label: "To", min: 0, max: 100, value: tools.numberMax })}
-    </div>
-    <div class="tool-stage${tools.number !== "" ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Number"))}</p><p class="tool-name" id="number-spin">${esc(tools.number === "" ? t("Pick a number") : String(tools.number))}</p></div>
-    <button type="button" class="primary full-button" data-action="pick-number">${esc(t("Pick a Number"))}</button>`;
+  const numberBody = `<div class="tool-inline">
+      <div class="wheel-row">
+        ${numberWheel({ id: "number-min", label: "From", min: 0, max: 100, value: tools.numberMin })}
+        ${numberWheel({ id: "number-max", label: "To", min: 0, max: 100, value: tools.numberMax })}
+      </div>
+      <button type="button" class="tool-stage${tools.number !== "" ? " is-landed" : ""}" data-action="pick-number" aria-live="polite"><p class="tool-kicker">${esc(t("Number"))}</p><p class="tool-name" id="number-spin">${esc(tools.number === "" ? t("Pick a number") : String(tools.number))}</p></button>
+    </div>`;
   const wordBody = `<label class="field">${esc(t("Topic"))}<input id="word-topic" type="text" value="${esc(tools.wordTopic)}" placeholder="${esc(t("Leave blank, or type any topic"))}" /></label>
     <p class="sub">${esc(t("Leave this blank for any dictionary word, or type a topic such as animal, castle, or science."))}</p>
-    <div class="tool-stage${tools.word ? " is-landed" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t("Word"))}</p><p class="tool-name" id="word-spin">${esc(tools.word || t("Pick a word"))}</p></div>
-    <button type="button" class="primary full-button" data-action="pick-word">${esc(t("Pick a Word"))}</button>`;
+    <button type="button" class="tool-stage${tools.word ? " is-landed" : ""}" data-action="pick-word" aria-live="polite"><p class="tool-kicker">${esc(t("Word"))}</p><p class="tool-name" id="word-spin">${esc(tools.word || t("Pick a word"))}</p></button>`;
   const active = activeTool();
   const bodies = { picker: pickerBody, groups: groupBody, timers: timerBody, number: numberBody, word: wordBody };
   const tabs = TOOL_TABS.map(([id, label]) => `<button type="button" class="setup-tab tool-tab${id === active ? " is-active" : ""}" role="tab" aria-selected="${id === active ? "true" : "false"}" data-action="tool-tab" data-tab="${id}">${esc(t(label))}</button>`).join("");
@@ -2232,11 +2279,22 @@ function pickRandomStudent(course) {
     pool = students;
   }
   const chosen = pool[Math.floor(Math.random() * pool.length)];
-  runToolSpin("student-spin", pool.map((student) => studentName(student)), studentName(chosen), () => {
-    tools.lastStudent = studentName(chosen);
+  const labelFor = (student) => toolDisplayName(student, students);
+  runToolSpin("student-spin", pool.map(labelFor), labelFor(chosen), () => {
+    tools.lastStudent = labelFor(chosen);
     if (!tools.pickedIds.includes(chosen.id)) tools.pickedIds.push(chosen.id);
     render();
   });
+}
+
+function shuffleClassOrder(course) {
+  const students = course ? sortedStudents(course) : [];
+  if (!students.length) {
+    showToast("Add students before picking one.");
+    return;
+  }
+  tools.orderIds = shuffle(students).map((student) => student.id);
+  render();
 }
 
 function makeGroups(course) {
@@ -2721,6 +2779,40 @@ function usualOutHour(passes) {
   return usual ? usual.hour : null;
 }
 
+function usualWeekday(passes) {
+  const counts = new Map();
+  for (const pass of passes) {
+    const [year, month, day] = String(pass.date || "").split("-").map(Number);
+    if (!year || !month || !day) continue;
+    const name = new Intl.DateTimeFormat(getLang() === "fr" ? "fr-CA" : "en-CA", { weekday: "long" }).format(new Date(year, month - 1, day));
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  let usual = null;
+  for (const [name, count] of counts) {
+    if (!usual || count > usual.count) usual = { name, count };
+  }
+  return usual;
+}
+
+function outPatternLine(passes) {
+  if (!passes.length) return "";
+  const totals = hallTotals(passes);
+  const days = new Set(passes.map((pass) => pass.date).filter(Boolean)).size;
+  const hour = usualOutHour(passes);
+  const weekday = passes.length > 1 ? usualWeekday(passes) : null;
+  let reason = null;
+  for (const [id, label] of HALL_REASONS) {
+    const count = totals.byReason[id] || 0;
+    if (count && (!reason || count > reason.count)) reason = { label, count };
+  }
+  const sentences = [];
+  if (hour != null) sentences.push(t("Most often leaves around {hour}.", { hour: hourOfDayLabel(hour) }));
+  if (weekday && weekday.count > 1) sentences.push(t("Most often on {day}.", { day: weekday.name }));
+  if (reason && reason.count > 1) sentences.push(t("Most often for {reason}.", { reason: t(reason.label) }));
+  if (days) sentences.push(t("Average {time} on days with a trip.", { time: formatStay(totals.span / days) }));
+  return sentences.join(" ");
+}
+
 function outTimeTable(course, studentId) {
   const passes = passesForStudent(course, studentId);
   const totals = hallTotals(passes);
@@ -2804,15 +2896,18 @@ function dayOutLabel(day, totals) {
 }
 
 function hallRecordSection(course, student) {
-  const passes = passesForStudent(course, student.id);
+  const passes = [...passesForStudent(course, student.id)].sort((a, b) => b.outAt.localeCompare(a.outAt));
   const open = passes.find((pass) => !pass.inAt);
   const totals = hallTotals(passes);
   const bits = hallReasonBits(totals.byReason);
   const summary = passes.length
     ? `${hallCountLine(passes)}${bits.length ? ` · ${bits.join(" · ")}` : ""}`
     : t("No out-of-class records yet.");
+  const pattern = outPatternLine(passes);
   const current = open ? `<p>${esc(t("Currently out: {reason}, since {time}.", { reason: t(hallReasonLabel(open.reason)), time: clockTime(open.outAt) }))}</p>` : "";
-  return `<section class="panel"><h2>${esc(t("Out of Class"))}</h2><p>${esc(summary)}</p>${current}</section>`;
+  const rows = passes.map((pass) => `<li class="hall-pass"><p>${esc(formatDate(pass.date))} · ${esc(t(hallReasonLabel(pass.reason)))} · ${esc(passLine(pass))}</p><button type="button" class="trash-button" data-action="delete-pass" data-pass="${esc(pass.id)}" aria-label="${esc(t("Delete"))}">${trashIcon()}</button></li>`).join("");
+  const list = rows ? `<ul class="hall-passes">${rows}</ul>` : "";
+  return `<section class="panel"><h2>${esc(t("Out of Class"))}</h2><p>${esc(summary)}</p>${pattern ? `<p class="sub">${esc(pattern)}</p>` : ""}${current}${list}</section>`;
 }
 
 function hallReportBlock(course, student) {
@@ -2820,15 +2915,26 @@ function hallReportBlock(course, student) {
   if (!passes.length) return "";
   const totals = hallTotals(passes);
   const bits = hallReasonBits(totals.byReason);
+  const days = new Set(passes.map((pass) => pass.date).filter(Boolean)).size;
+  const hour = usualOutHour(passes);
+  const stats = t("Out of class: {time} total, {days} days, average {average}, most often {hour}", {
+    time: formatStay(totals.span),
+    days,
+    average: days ? formatStay(totals.span / days) : "—",
+    hour: hour == null ? "—" : hourOfDayLabel(hour),
+  });
+  const pattern = outPatternLine(passes);
   const rows = passes.map((pass) => `<tr><td>${esc(formatDate(pass.date))}</td><td>${esc(t(hallReasonLabel(pass.reason)))}</td><td>${esc(clockTime(pass.outAt))}</td><td>${esc(pass.inAt ? clockTime(pass.inAt) : t("Still out"))}</td><td>${esc(t(passStayLabel(pass)))}</td></tr>`).join("");
-  return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><p>${esc(stats)}</p>${pattern ? `<p>${esc(pattern)}</p>` : ""}<table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function chooseReturnEstimate(name) {
   const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
+  const wheel = numberWheel({ id: "return-minutes", label: "Minutes", min: 1, max: 90, value: 5 });
   modalEl.classList.remove("note-picker", "guide-dialog");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<div class="return-custom">${wheel}</div><button class="primary" value="custom" type="submit">${esc(t("Use This Time"))}</button><button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button><button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
   modalEl.showModal();
+  requestAnimationFrame(() => alignWheels());
   return new Promise((resolve) => {
     let choice = "";
     modalEl.querySelectorAll("button[value]").forEach((button) => {
@@ -2838,14 +2944,31 @@ function chooseReturnEstimate(name) {
     });
     modalEl.addEventListener("close", () => {
       const value = choice || modalEl.returnValue;
-      resolve(RETURN_ESTIMATES.some(([id]) => id === value) || value === "now" ? value : "");
+      if (value === "custom") {
+        const minutes = Math.min(90, Math.max(1, Math.round(wheelNumber("return-minutes", 5))));
+        resolve(`custom:${minutes}`);
+        return;
+      }
+      resolve(RETURN_ESTIMATES.some(([id]) => id === value) || value === "now" || value === "drop" ? value : "");
     }, { once: true });
   });
 }
 
 function finishHallReturn(course, pass, student, choice) {
+  if (choice === "drop") {
+    course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
+    course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
+    persist();
+    showToast("Out-of-class entry cancelled.");
+    render();
+    return;
+  }
+  const custom = /^custom:(\d+)$/.exec(choice || "");
   const estimate = RETURN_ESTIMATES.find(([id]) => id === choice);
-  if (estimate) {
+  if (custom) {
+    pass.estimate = "";
+    pass.inAt = new Date(Date.parse(pass.outAt) + Number(custom[1]) * 60000).toISOString();
+  } else if (estimate) {
     pass.estimate = estimate[0];
     pass.inAt = new Date(Date.parse(pass.outAt) + estimate[2] * 60000).toISOString();
   } else {
@@ -3959,7 +4082,7 @@ function levelCalendar(entries, studentLabel, studentId) {
       cells.push(`<button type="button" class="cal-day${kindClass}${todayClass}"${style} data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}</button>`);
     }
   }
-  return `<div class="day-calendar" role="group" aria-label="${esc(t("Daily levels for {name}", { name: studentLabel }))}">
+  return `<div class="day-calendar" role="group" aria-label="${esc(t("Achievement for {name}", { name: studentLabel }))}">
     ${calendarControls()}
     <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
     <div class="cal-grid">${cells.join("")}</div>
@@ -3974,7 +4097,7 @@ function outDayTone(minutes) {
   return { background: "#b91c1c", color: "#ffffff" };
 }
 
-function hallCalendar(passes, studentLabel) {
+function hallCalendar(passes, studentLabel, studentId) {
   const month = calendarMonthKey();
   const [year, monthIndex] = month.split("-").map(Number);
   const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
@@ -3995,7 +4118,8 @@ function hallCalendar(passes, studentLabel) {
     const todayClass = iso === today ? " is-today" : "";
     const count = totals.count ? `<small>${totals.count}</small>` : "";
     const style = tone ? ` style="background:${tone.background};color:${tone.color}"` : "";
-    cells.push(`<span class="cal-day${count ? " has-count" : ""}${todayClass}"${style} title="${esc(label)}" aria-label="${esc(label)}">${day}${count}</span>`);
+    if (totals.count) cells.push(`<button type="button" class="cal-day${count ? " has-count" : ""}${todayClass}"${style} data-action="hall-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}${count}</button>`);
+    else cells.push(`<span class="cal-day${todayClass}" title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
   }
   return `<div class="day-calendar" role="group" aria-label="${esc(t("Out of class days for {name}", { name: studentLabel }))}">
     ${calendarControls()}
@@ -4044,6 +4168,17 @@ function showDayEntries(course, student, entries) {
     if ((location.hash || "#/") !== next) location.hash = next;
     else render();
   }, { once: true });
+  if (!modalEl.open) modalEl.showModal();
+}
+
+function showHallDay(course, student, date) {
+  const passes = passesForStudent(course, student.id).filter((pass) => pass.date === date).sort((a, b) => a.outAt.localeCompare(b.outAt));
+  if (!passes.length) return;
+  const cards = passes.map((pass) => `<article class="entry day-entry"><header><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><span>${esc(t(passStayLabel(pass)))}</span></header><p>${esc(passLine(pass))}</p></article>`).join("");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
+  modalEl.classList.add("day-entries");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(studentName(student))}</h2><p class="sub">${esc(formatDate(date))}</p>${cards}<menu><button class="ghost" value="close" type="submit">${esc(t("Close"))}</button></menu></form>`;
+  modalEl.addEventListener("close", () => modalEl.classList.remove("day-entries"), { once: true });
   if (!modalEl.open) modalEl.showModal();
 }
 
@@ -4191,8 +4326,7 @@ function renderStudent(course, student) {
     <div class="student-head">
       <a href="${hrefFor(course.id, "roster")}">${esc(t("← Summary"))}</a>
       <div class="student-actions noprint">
-        <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">Export Individual PDF Report</button>
-        <a class="primary" href="${captureHref(course.id, student.id, null, "student")}">${esc(t("Add Entry"))}</a>
+        <button type="button" class="blank-button" data-action="export-student-pdf" data-student="${esc(student.id)}">${esc(t("Export Individual PDF Report"))}</button>
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
@@ -4200,10 +4334,10 @@ function renderStudent(course, student) {
       <div class="calendar-pair">
         <div class="summary-calendar">
           ${levelCalendar(summary.entries, studentName(student), student.id)}
-          <p class="sub"><strong>${esc(t("Daily Levels"))}:</strong> ${esc(t("Each day uses the average colour of that student's levels recorded on that day. Purple is a behaviour entry. A diagonal split means a behaviour entry and another entry on the same day."))}</p>
+          <p class="sub"><strong>${esc(t("Achievement"))}:</strong> ${esc(t("Each day uses the average colour of that student's levels recorded on that day. Purple is a behaviour entry. A diagonal split means a behaviour entry and another entry on the same day."))}</p>
         </div>
         <div class="summary-calendar">
-          ${hallCalendar(passesForStudent(course, student.id), studentName(student))}
+          ${hallCalendar(passesForStudent(course, student.id), studentName(student), student.id)}
           <p class="sub"><strong>${esc(t("Out of Class"))}:</strong> ${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
         </div>
       </div>
@@ -4266,7 +4400,9 @@ function syncIcon() {
 }
 
 function syncControl() {
-  return `<div class="sync-stack noprint"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="${esc(t("Sync Data"))}" title="${esc(t("Sync Classes with Google Drive"))}">${syncIcon()}<span class="sync-label"><span>${esc(t("Sync"))}</span><span>${esc(t("Data"))}</span></span></button><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
+  const outNow = openPassRows().length > 0;
+  const dot = outNow ? `<span class="out-live" role="status" aria-label="${esc(t("A student is out of class"))}"></span>` : "";
+  return `<div class="sync-stack noprint"><div class="sync-row"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="${esc(t("Sync Data"))}" title="${esc(t("Sync Classes with Google Drive"))}">${syncIcon()}<span class="sync-label"><span>${esc(t("Sync"))}</span><span>${esc(t("Data"))}</span></span></button>${dot}</div><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
 }
 
 function driveIcon() {
@@ -5111,6 +5247,12 @@ async function onClick(event) {
     if (entries.length) showDayEntries(course, student, entries);
     return;
   }
+  if (action === "hall-day" && course) {
+    const student = studentById(course, target.dataset.student);
+    const date = target.dataset.date || "";
+    if (student && date) showHallDay(course, student, date);
+    return;
+  }
   if (action === "add-students" && course) {
     ui.setupTab = "students";
     for (const [tab] of SETUP_TABS) delete ui.setupOpen[tab];
@@ -5124,6 +5266,17 @@ async function onClick(event) {
   if (action === "export-class-pdf" && course) return exportReports(course, sortedStudents(course));
   if (action === "export-class-excel" && course) return downloadExcel(course);
   if (action === "pick-student") return pickRandomStudent(course);
+  if (action === "student-mode") {
+    tools.studentMode = target.dataset.mode === "order" ? "order" : "pick";
+    render();
+    return;
+  }
+  if (action === "shuffle-order") return shuffleClassOrder(course);
+  if (action === "group-mode-set") {
+    tools.groupMode = target.dataset.mode === "size" ? "size" : "groups";
+    render();
+    return;
+  }
   if (action === "reset-student-picks") {
     tools.pickedIds = [];
     tools.lastStudent = "";
@@ -5133,15 +5286,6 @@ async function onClick(event) {
   if (action === "make-groups") return makeGroups(course);
   if (action === "pick-group") return pickRandomGroup();
   if (action === "set-timer") return setTimerDuration(Number(target.dataset.seconds));
-  if (action === "set-custom-timer") {
-    const minutes = Math.min(180, Math.max(0, Math.round(wheelNumber("timer-minutes", 0))));
-    const seconds = Math.min(59, Math.max(0, Math.round(wheelNumber("timer-seconds", 0))));
-    if (minutes * 60 + seconds <= 0) {
-      showToast("Set a time above zero.");
-      return;
-    }
-    return setTimerDuration(minutes * 60 + seconds);
-  }
   if (action === "toggle-timer") {
     if (tools.timerRunning) {
       stopTimer();
@@ -6347,10 +6491,15 @@ async function onImport(event) {
 
 function onClassSwitchKey(event) {
   const wheel = event.target?.closest?.(".wheel");
-  if (wheel && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-    event.preventDefault();
-    nudgeWheel(wheel, event.key === "ArrowDown" ? 1 : -1);
-    return;
+  if (wheel) {
+    const horizontal = wheel.classList.contains("is-horizontal");
+    const forward = event.key === "ArrowDown" || (horizontal && event.key === "ArrowRight");
+    const back = event.key === "ArrowUp" || (horizontal && event.key === "ArrowLeft");
+    if (forward || back) {
+      event.preventDefault();
+      nudgeWheel(wheel, forward ? 1 : -1);
+      return;
+    }
   }
   if (onCourseSearchKey(event)) return;
   const target = event.target;
@@ -6404,9 +6553,17 @@ function startNameHold(tile, event) {
   nameHold = { id: tile.dataset.student, pointerId, x: event.clientX, y: event.clientY, timer, shown: false };
 }
 
+let orderDrag = null;
+
 function onPointerDown(event) {
   if (event.target?.id === "class-switch") showClassMenu(event.target);
   if (event.button != null && event.button !== 0) return;
+  const orderItem = event.target.closest?.(".order-list [data-order]");
+  if (orderItem) {
+    orderDrag = { row: orderItem, pointerId: event.pointerId };
+    orderItem.classList.add("is-dragging");
+    return;
+  }
   const load = event.target.closest?.("[data-action='reload-expectations'], [data-action='load-learning-skills']");
   if (load) {
     loadingExpectations = true;
@@ -6513,6 +6670,19 @@ function finishDrag() {
 }
 
 function onPointerMove(event) {
+  if (orderDrag && event.pointerId === orderDrag.pointerId) {
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest(".order-list [data-order]");
+    if (under && under !== orderDrag.row && under.parentElement === orderDrag.row.parentElement) {
+      const rows = [...under.parentElement.children];
+      if (rows.indexOf(orderDrag.row) < rows.indexOf(under)) under.after(orderDrag.row);
+      else under.before(orderDrag.row);
+      [...under.parentElement.children].forEach((item, index) => {
+        const mark = item.querySelector(".order-index");
+        if (mark) mark.textContent = String(index + 1);
+      });
+    }
+    return;
+  }
   if (nameHold && event.pointerId === nameHold.pointerId && !nameHold.shown) {
     if (Math.hypot(event.clientX - nameHold.x, event.clientY - nameHold.y) > 8) clearNameHold();
   }
@@ -6531,6 +6701,13 @@ function onPointerMove(event) {
 }
 
 function onPointerUp(event) {
+  if (orderDrag && event.pointerId === orderDrag.pointerId) {
+    const list = orderDrag.row.parentElement;
+    orderDrag.row.classList.remove("is-dragging");
+    if (list) tools.orderIds = [...list.children].map((item) => item.dataset.order).filter(Boolean);
+    orderDrag = null;
+    return;
+  }
   if (nameHold && event.pointerId === nameHold.pointerId) {
     const shown = nameHold.shown;
     const id = nameHold.id;
@@ -6663,6 +6840,15 @@ function start() {
   appEl.addEventListener("contextmenu", (event) => {
     if (event.target.closest(".floor .tile")) event.preventDefault();
   });
+  modalEl.addEventListener("click", (event) => {
+    const wheelItem = event.target.closest?.(".wheel-item");
+    if (wheelItem && modalEl.contains(wheelItem)) {
+      event.preventDefault();
+      selectWheelItem(wheelItem);
+    }
+  });
+  modalEl.addEventListener("scroll", onWheelScroll, true);
+  modalEl.addEventListener("keydown", onClassSwitchKey);
   modalEl.addEventListener("click", onGuideClick);
   modalEl.addEventListener("change", onGuideChange);
   appEl.addEventListener("click", onClick);
