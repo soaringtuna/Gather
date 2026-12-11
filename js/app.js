@@ -2928,13 +2928,25 @@ function hallReportBlock(course, student) {
   return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><p>${esc(stats)}</p>${pattern ? `<p>${esc(pattern)}</p>` : ""}<table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function returnMinuteValue() {
+  const raw = Number(document.getElementById("return-minutes")?.value);
+  const snapped = Math.round((Number.isFinite(raw) ? raw : 5) / 5) * 5;
+  return Math.min(90, Math.max(5, snapped));
+}
+
 function chooseReturnEstimate(name) {
   const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
-  const wheel = numberWheel({ id: "return-minutes", label: "Minutes", min: 1, max: 90, value: 5 });
+  const slider = `<div class="return-custom"><label class="field">${esc(t("Minutes"))}<input id="return-minutes" type="range" min="5" max="90" step="5" value="5" dir="ltr" aria-label="${esc(t("Minutes"))}" aria-valuetext="${esc(t("{count} min", { count: 5 }))}" /></label><span class="percent-now" id="return-minutes-now">${esc(t("{count} min", { count: 5 }))}</span></div>`;
   modalEl.classList.remove("note-picker", "guide-dialog");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}<div class="return-custom">${wheel}</div><button class="primary" value="custom" type="submit">${esc(t("Use This Time"))}</button><button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button><button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}${slider}<button class="primary" value="custom" type="submit">${esc(t("Use This Time"))}</button><button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button><button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
+  const minutes = modalEl.querySelector("#return-minutes");
+  const readout = modalEl.querySelector("#return-minutes-now");
+  minutes?.addEventListener("input", () => {
+    const label = t("{count} min", { count: returnMinuteValue() });
+    if (readout) readout.textContent = label;
+    minutes.setAttribute("aria-valuetext", label);
+  });
   modalEl.showModal();
-  requestAnimationFrame(() => alignWheels());
   return new Promise((resolve) => {
     let choice = "";
     modalEl.querySelectorAll("button[value]").forEach((button) => {
@@ -2945,8 +2957,7 @@ function chooseReturnEstimate(name) {
     modalEl.addEventListener("close", () => {
       const value = choice || modalEl.returnValue;
       if (value === "custom") {
-        const minutes = Math.min(90, Math.max(1, Math.round(wheelNumber("return-minutes", 5))));
-        resolve(`custom:${minutes}`);
+        resolve(`custom:${returnMinuteValue()}`);
         return;
       }
       resolve(RETURN_ESTIMATES.some(([id]) => id === value) || value === "now" || value === "drop" ? value : "");

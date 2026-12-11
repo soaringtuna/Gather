@@ -680,7 +680,9 @@ h2 { font-size: 1.05rem; }
 .order-list li { display: flex; align-items: center; gap: 10px; background: #fff; color: #121417; border-radius: 10px; padding: 10px 12px; font-weight: 700; cursor: grab; touch-action: none; }
 .order-list li.is-dragging { opacity: 0.55; pointer-events: none; }
 .order-index { width: 1.6rem; color: #6b7280; }
-.return-custom { display: flex; justify-content: center; }
+.return-custom { display: flex; align-items: flex-end; gap: 12px; width: 100%; }
+.return-custom .field { flex: 1 1 auto; min-width: 0; margin: 0; text-align: left; }
+.return-custom input[type="range"] { width: 100%; margin: 0; }
 .shell.is-new { background: #213faf; }
 .shell.is-new .main { background: #213faf; color: white; }
 .shell.is-new .course-heading h1,
