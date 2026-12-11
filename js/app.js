@@ -36,7 +36,9 @@ let ui = {
   behaviourFocus: {},
   skillFocus: {},
   expectKind: {},
+  evidenceKind: {},
   classDraft: {},
+  quickEntry: null,
   stick: { kind: "observation", expectationId: null, record: "assessment" },
   capture: null,
   search: "",
@@ -266,7 +268,7 @@ function chooseNoteMode() {
     <button class="primary" value="suggested" type="submit">${esc(t("Suggested"))}</button>
     <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
-  modalEl.showModal();
+  if (!modalEl.open) modalEl.showModal();
   return new Promise((resolve) => {
     modalEl.addEventListener("close", () => resolve(modalEl.returnValue || "cancel"), { once: true });
   });
@@ -583,6 +585,7 @@ function buildSuggestedNotes(course) {
 function openNoteField() {
   if (!ui.capture) return;
   ui.capture.showNote = true;
+  if (ui.quickEntry) ui.quickEntry.paused = false;
   render();
   document.getElementById("entry-note")?.focus();
 }
@@ -1487,7 +1490,8 @@ function render() {
   if (hash !== previousHash && route.name === "capture" && !route.entryId) scrollLevelsToTop = true;
   if (hash !== previousHash && route.name === "class" && isNewEntryHash(previousHash)) scrollTilesToTop = true;
   paintedHash = hash;
-  if (route.name !== "capture") discardVoiceNote();
+  const holdingCapture = Boolean(ui.quickEntry) && route.name !== "capture";
+  if (route.name !== "capture" && !holdingCapture) discardVoiceNote();
   const tab = tabName(route);
   if (tab) keptTab = tab;
   if (route.courseId && db.lastCourseId !== route.courseId) {
@@ -1497,7 +1501,7 @@ function render() {
   const course = courseById(route.courseId);
   if (course) exclusiveFocus(course);
   if (route.name === "capture" && course) ensureCapture(course, route);
-  else ui.capture = null;
+  else if (!holdingCapture) ui.capture = null;
 
   const active = document.activeElement;
   const activeId = active?.id || "";
@@ -1522,6 +1526,7 @@ function render() {
       }
     }
   }
+  if (holdingCapture && !ui.quickEntry?.paused) paintQuickEntry();
   document.title = course ? `${course.code || course.name} · Gather` : "Gather";
 }
 
@@ -2629,21 +2634,22 @@ function savedEntryDetail(course) {
   const id = kind === "skill" ? ui.skillFocus[course.id] : kind === "behaviour" ? ui.behaviourFocus[course.id] : ui.focus[course.id];
   if (!id) return null;
   const typeLabels = { curriculum: "Curriculum", skill: "Learning Skill", behaviour: "Behaviour" };
+  const evidenceLabel = ui.evidenceKind[course.id] === "conversation" ? "Conversation" : "Observation";
   if (id === "custom") {
     const text = String(classDraft(course.id).text || "").trim();
     if (!text) return null;
-    return { kind, id, typeLabel: typeLabels[kind], label: text };
+    return { kind, id, typeLabel: typeLabels[kind], evidenceLabel, label: text };
   }
   const option = entryDetailOptions(course, kind).find((item) => item.id === id);
   if (!option?.label) return null;
-  return { kind, id, typeLabel: typeLabels[kind], label: option.label };
+  return { kind, id, typeLabel: typeLabels[kind], evidenceLabel, label: option.label };
 }
 
 function entryDetailsFields(course) {
   const session = sessionOn(course, ui.date);
   const saved = savedEntryDetail(course);
   const summary = saved
-    ? `<div class="entry-saved"><p class="entry-saved-kind">${esc(t(saved.typeLabel))}</p><strong>${esc(saved.label)}</strong></div>`
+    ? `<div class="entry-saved"><p class="entry-saved-kind">${esc(t(saved.evidenceLabel))}</p><p class="entry-saved-kind">${esc(t(saved.typeLabel))}</p><strong>${esc(saved.label)}</strong></div>`
     : "";
   return `<div class="class-focus">
     <div class="topic-date">
@@ -2666,7 +2672,11 @@ function entryDetailOptions(course, kind) {
 
 function openCreateEntry(course) {
   const saved = savedEntryDetail(course);
-  const state = { kind: saved?.kind || "", id: saved?.id || "" };
+  const state = {
+    kind: saved?.kind || "",
+    id: saved?.id || "",
+    evidence: ui.evidenceKind[course.id] === "conversation" ? "conversation" : "observation",
+  };
   let choice = "";
   let customText = classDraft(course.id).text || "";
   let saveCustom = classDraft(course.id).saveCustom !== false;
@@ -2683,7 +2693,11 @@ function openCreateEntry(course) {
     const box = document.getElementById("class-save-custom");
     if (box) saveCustom = box.checked;
   };
-  const paint = () => {
+  const paint = (scrollTop = 0) => {
+    const evidenceButtons = ["observation", "conversation"].map((id) => {
+      const kind = KINDS.find((item) => item.id === id);
+      return `<button type="button" class="kind-btn ${id === "observation" ? "observation" : ""}" data-evidence-kind="${id}" aria-pressed="${state.evidence === id ? "true" : "false"}">${esc(t(kind.label))}</button>`;
+    }).join("");
     const typeButtons = types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-entry-kind="${id}" aria-pressed="${state.kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("");
     const options = state.kind ? entryDetailOptions(course, state.kind).filter((item) => item.id === "custom" || item.label) : [];
     const choices = options.filter((item) => item.id !== "custom");
@@ -2699,12 +2713,25 @@ function openCreateEntry(course) {
       <header class="entry-details-bar">
         <h2>${esc(t("Edit Entry Details"))}</h2>
         <button class="entry-cancel" value="cancel" type="submit" aria-label="${esc(t("Cancel"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.29 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg></button>
+        <div class="kind-row" role="group" aria-label="${esc(t("Observation"))} / ${esc(t("Conversation"))}">${evidenceButtons}</div>
         <p>${esc(t("What type of entry is this?"))}</p>
         <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>
       </header>
       <div class="entry-details-scroll">${list}</div>
       <menu class="stack-menu"><button class="primary" value="save" type="submit">${esc(t("Save Entry Details"))}</button></menu>
     </form>`;
+    const scroller = modalEl.querySelector(".entry-details-scroll");
+    if (scroller) scroller.scrollTop = scrollTop;
+    modalEl.querySelectorAll("[data-evidence-kind]").forEach((button) => {
+      button.addEventListener("click", () => {
+        captureCustom();
+        const next = button.dataset.evidenceKind === "conversation" ? "conversation" : "observation";
+        if (state.evidence === next) return;
+        const top = modalEl.querySelector(".entry-details-scroll")?.scrollTop || 0;
+        state.evidence = next;
+        paint(top);
+      });
+    });
     modalEl.querySelectorAll("[data-entry-kind]").forEach((button) => {
       button.addEventListener("click", () => {
         captureCustom();
@@ -2740,7 +2767,7 @@ function openCreateEntry(course) {
         resolve(null);
         return;
       }
-      resolve({ kind: state.kind, id: state.id, customText, saveCustom });
+      resolve({ kind: state.kind, id: state.id, customText, saveCustom, evidence: state.evidence });
     }, { once: true });
   });
 }
@@ -3322,7 +3349,7 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
       const label = t("{name}, {weekly} this week, {total} total{extra}", { name: studentName(student), weekly, total, extra });
       const face = picking
         ? `<button type="button" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${chosen ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`
-        : `<a href="${captureHref(course.id, student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></a>`;
+        : `<button type="button" data-action="quick-entry" data-student="${esc(student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`;
       return `<div class="tile ${tone}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
@@ -3600,6 +3627,10 @@ function ensureCapture(course, route) {
     };
     return;
   }
+  ui.capture = newCaptureState(course, route.studentId, key);
+}
+
+function newCaptureState(course, studentId, key = `${studentId}:new`) {
   const behaviourFocusId = knownBehaviour(course, ui.behaviourFocus[course.id]) ? ui.behaviourFocus[course.id] : "";
   const skillFocusId = !behaviourFocusId && knownSkill(course, ui.skillFocus[course.id]) ? ui.skillFocus[course.id] : "";
   const focusId = behaviourFocusId || skillFocusId ? "" : (ui.focus[course.id] || "");
@@ -3612,12 +3643,13 @@ function ensureCapture(course, route) {
   const preferred = useBehaviour ? behaviourFocusId : useSkill ? skillFocusId : useCustom ? "custom" : (focusId || stickSkill || stickAssessment);
   const record = useBehaviour ? "behaviour" : (useSkill || (preferred && preferred === stickSkill)) ? "skill" : "assessment";
   const knownPreferred = preferred === "custom" || (record === "behaviour" ? knownBehaviour(course, preferred) : record === "skill" ? knownSkill(course, preferred) : knownExpectation(course, preferred));
-  ui.capture = {
+  const evidence = ui.evidenceKind[course.id];
+  return {
     key,
     date: ui.date,
-    studentId: route.studentId,
+    studentId,
     entryId: null,
-    kind: ui.stick.kind || "observation",
+    kind: evidence === "conversation" || evidence === "observation" ? evidence : (ui.stick.kind || "observation"),
     record,
     expectationId: knownPreferred ? preferred : null,
     customText: useCustom ? draft.text : "",
@@ -3631,6 +3663,73 @@ function ensureCapture(course, route) {
     recording: false,
     showNote: false,
   };
+}
+
+function readClassSession(course) {
+  const date = document.getElementById("class-date");
+  const topic = document.getElementById("class-topic");
+  if (date?.value) ui.date = date.value;
+  if (!topic || !course) return;
+  const session = ensureSession(course, ui.date);
+  const value = topic.value.trim();
+  if (session.topic === value) return;
+  session.topic = value;
+  persist();
+}
+
+function closeQuickEntry() {
+  ui.quickEntry = null;
+  ui.capture = null;
+  modalEl.classList.remove("quick-entry");
+  if (modalEl.open) modalEl.close();
+}
+
+function openQuickEntry(course, student) {
+  if (!course || !student) return;
+  readClassSession(course);
+  ui.quickEntry = { courseId: course.id, studentId: student.id, paused: false };
+  ui.capture = newCaptureState(course, student.id);
+  paintQuickEntry();
+}
+
+function paintQuickEntry() {
+  const quick = ui.quickEntry;
+  if (!quick || quick.paused || !ui.capture) return;
+  const course = courseById(quick.courseId);
+  const student = course ? studentById(course, quick.studentId) : null;
+  if (!course || !student) return;
+  const capture = ui.capture;
+  const expectationOk = expectationReady(course, capture);
+  const ready = capture.touched && expectationOk;
+  const saveLabel = entrySaveLabel(course, capture);
+  const chosenLevel = capture.touched ? levelById(capture.level) : null;
+  const entryPercent = chosenLevel
+    ? Math.min(chosenLevel.max, Math.max(chosenLevel.min, Math.round(Number(capture.percent))))
+    : Math.round(Number(capture.percent) || 0);
+  const levelButtons = LEVELS.filter((item) => item.id !== "0")
+    .map((item) => `<button type="button" class="level-btn" data-action="pick-level" data-level="${item.id}" aria-pressed="${capture.touched && capture.level === item.id}"><b>${item.short}</b><small>${item.band}</small></button>`)
+    .join("");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
+  modalEl.classList.add("quick-entry");
+  modalEl.innerHTML = `<form class="capture quick-capture">
+    <h2>${esc(studentName(student))}</h2>
+    <div class="evidence-actions">
+      <button type="button" class="primary" data-action="add-note">${esc(t("Add Note"))}</button>
+      <button type="button" class="primary" data-action="add-photo">${esc(t("Add Photo"))}</button>
+      <button type="button" class="primary voice-note ${capture.recording ? "voice-live" : ""}" data-action="toggle-voice">${esc(t(capture.recording ? "Stop Voice Note" : "Add Voice Note"))}</button>
+    </div>
+    <input id="entry-photo" class="photo-input" type="file" accept="image/*" />
+    ${photoSrc(capture.photo) ? `<img class="entry-photo" alt="${esc(t("Photo For This Entry"))}" src="${capture.photo}" /><button type="button" class="text-button" data-action="remove-photo">${esc(t("Remove Photo"))}</button>` : ""}
+    ${audioSrc(capture.audio) ? `<audio class="entry-audio" controls src="${esc(capture.audio)}"></audio><button type="button" class="text-button" data-action="remove-voice">${esc(t("Remove Voice Note"))}</button>` : ""}
+    ${capture.showNote ? `<label class="field"><input id="entry-note" type="text" maxlength="400" aria-label="Note" value="${esc(capture.note)}" /></label>` : ""}
+    <section class="dock ${capture.touched ? "is-set" : ""}">
+      <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">${esc(t("< Level 1"))}</button></div>
+      ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched, readoutId: "entry-percent-readout", readout: capture.touched ? `${entryPercent}%` : "" })}
+      <button type="button" class="ghost full-button cancel-entry" data-action="cancel-quick-entry">${esc(t("Cancel"))}</button>
+      <button id="save-entry" class="save-bar save" type="button" data-action="save-quick-entry" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
+    </section>
+  </form>`;
+  if (!modalEl.open) modalEl.showModal();
 }
 
 function entrySaveLabel(course, capture) {
@@ -4821,7 +4920,13 @@ function saveCapture(course) {
     course.entries.push({ id: uid("ev"), createdAt: new Date().toISOString(), ...payload });
   }
   rememberEntryChoice(course, payload, behaviourEntry, expectationId);
+  const fromQuick = Boolean(ui.quickEntry);
+  ui.quickEntry = null;
   ui.capture = null;
+  if (fromQuick) {
+    modalEl.classList.remove("quick-entry");
+    if (modalEl.open) modalEl.close();
+  }
   persist();
   showToast(t("{kind} saved · {level}", { kind: t(behaviourEntry ? "Behaviour" : kindById(payload.kind).label), level: t(levelById(payload.level).name) }));
   warnIfGoogleMissing();
@@ -5358,7 +5463,8 @@ async function onClick(event) {
   }
   if (!event.target.closest(".course-search")) closeCourseResults();
   const target = event.target.closest("[data-action]");
-  if (!target || !appEl.contains(target)) return;
+  const inQuick = Boolean(ui.quickEntry) && modalEl.classList.contains("quick-entry") && modalEl.contains(target);
+  if (!target || (!appEl.contains(target) && !inQuick)) return;
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
@@ -5547,6 +5653,19 @@ async function onClick(event) {
     render();
     return;
   }
+  if (action === "quick-entry" && course) {
+    const student = studentById(course, target.dataset.student);
+    if (student) openQuickEntry(course, student);
+    return;
+  }
+  if (action === "cancel-quick-entry") {
+    closeQuickEntry();
+    return;
+  }
+  if (action === "save-quick-entry" && course) {
+    saveCapture(course);
+    return;
+  }
   if (action === "create-entry" && course) {
     const picked = await openCreateEntry(course);
     if (!picked) return;
@@ -5555,6 +5674,8 @@ async function onClick(event) {
       return;
     }
     ui.expectKind[course.id] = picked.kind;
+    ui.evidenceKind[course.id] = picked.evidence === "conversation" ? "conversation" : "observation";
+    ui.stick.kind = ui.evidenceKind[course.id];
     ui.focus[course.id] = picked.kind === "curriculum" ? picked.id : "";
     ui.skillFocus[course.id] = picked.kind === "skill" ? picked.id : "";
     ui.behaviourFocus[course.id] = picked.kind === "behaviour" ? picked.id : "";
@@ -5834,13 +5955,25 @@ async function onClick(event) {
       openNoteField();
       return;
     }
+    if (ui.quickEntry) ui.quickEntry.paused = true;
     const mode = await chooseNoteMode();
-    if (!ui.capture || mode === "cancel") return;
+    if (!ui.capture || mode === "cancel") {
+      if (ui.quickEntry) {
+        ui.quickEntry.paused = false;
+        paintQuickEntry();
+      }
+      return;
+    }
     if (mode === "custom") {
       openNoteField();
       return;
     }
     await offerSuggestedNotes(course);
+    if (ui.quickEntry?.paused) {
+      ui.quickEntry.paused = false;
+      if (ui.capture) paintQuickEntry();
+      else closeQuickEntry();
+    }
     return;
   }
   if (action === "remove-photo" && ui.capture) {
@@ -6340,7 +6473,9 @@ function onChange(event) {
     return;
   }
   if (target.id === "student-list-pick" && course && target.value) {
-    if (studentById(course, target.value)) location.hash = captureHref(course.id, target.value);
+    const student = studentById(course, target.value);
+    target.value = "";
+    if (student) openQuickEntry(course, student);
     return;
   }
   if (target.id === "class-switch") {
@@ -7048,7 +7183,26 @@ function start() {
     if (wheelItem && modalEl.contains(wheelItem)) {
       event.preventDefault();
       selectWheelItem(wheelItem);
+      return;
     }
+    if (!ui.quickEntry || !modalEl.classList.contains("quick-entry")) return;
+    if (!event.target.closest?.("[data-action]")) return;
+    onClick(event);
+  });
+  modalEl.addEventListener("input", (event) => {
+    if (!ui.quickEntry || !modalEl.contains(event.target)) return;
+    onInput(event);
+  });
+  modalEl.addEventListener("change", (event) => {
+    if (!ui.quickEntry || !modalEl.contains(event.target)) return;
+    onChange(event);
+  });
+  modalEl.addEventListener("close", () => {
+    if (!ui.quickEntry || ui.quickEntry.paused) return;
+    if (!modalEl.classList.contains("quick-entry")) return;
+    ui.quickEntry = null;
+    ui.capture = null;
+    modalEl.classList.remove("quick-entry");
   });
   modalEl.addEventListener("scroll", onWheelScroll, true);
   modalEl.addEventListener("keydown", onClassSwitchKey);
