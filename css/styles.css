@@ -683,6 +683,8 @@ h2 { font-size: 1.05rem; }
 .return-custom { display: flex; align-items: flex-end; gap: 12px; width: 100%; }
 .return-custom .field { flex: 1 1 auto; min-width: 0; margin: 0; text-align: left; }
 .return-custom input[type="range"] { width: 100%; margin: 0; }
+#modal menu.stack-menu button.return-timed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.15; white-space: normal; }
+#modal menu.stack-menu button.return-timed span { font-weight: 650; }
 .shell.is-new { background: #213faf; }
 .shell.is-new .main { background: #213faf; color: white; }
 .shell.is-new .course-heading h1,

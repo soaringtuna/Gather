@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=30";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=25";
+} from "./model.js?v=31";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=26";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2928,17 +2928,27 @@ function hallReportBlock(course, student) {
   return `<h2>${esc(t("Out of Class"))}</h2><p>${esc(t(totals.count === 1 ? "{count} time · {time}" : "{count} times · {time}", { count: totals.count, time: formatStay(totals.span) }))}${bits.length ? ` ${esc(bits.join(" · "))}.` : ""}</p><p>${esc(stats)}</p>${pattern ? `<p>${esc(pattern)}</p>` : ""}<table class="report-table"><thead><tr><th>${esc(t("Date"))}</th><th>${esc(t("Reason"))}</th><th>${esc(t("Left"))}</th><th>${esc(t("Returned"))}</th><th>${esc(t("Time out"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function nearestReturnMinutes(ms) {
+  const minutes = Math.max(0, Number(ms) || 0) / 60000;
+  const snapped = Math.round(minutes / 5) * 5;
+  return Math.min(90, Math.max(5, snapped));
+}
+
 function returnMinuteValue() {
   const raw = Number(document.getElementById("return-minutes")?.value);
   const snapped = Math.round((Number.isFinite(raw) ? raw : 5) / 5) * 5;
   return Math.min(90, Math.max(5, snapped));
 }
 
-function chooseReturnEstimate(name) {
-  const options = RETURN_ESTIMATES.map(([id, label]) => `<button class="primary" value="${id}" type="submit">${esc(t(label))}</button>`).join("");
-  const slider = `<div class="return-custom"><label class="field">${esc(t("Minutes"))}<input id="return-minutes" type="range" min="5" max="90" step="5" value="5" dir="ltr" aria-label="${esc(t("Minutes"))}" aria-valuetext="${esc(t("{count} min", { count: 5 }))}" /></label><span class="percent-now" id="return-minutes-now">${esc(t("{count} min", { count: 5 }))}</span></div>`;
-  modalEl.classList.remove("note-picker", "guide-dialog");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. Choose how long they were really away, or keep the time of this tap.", { name }))}</p><menu class="stack-menu">${options}${slider}<button class="primary" value="custom" type="submit">${esc(t("Use This Time"))}</button><button class="danger" value="now" type="submit">${esc(t("It's Accurate."))}</button><button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
+function chooseReturnEstimate(name, elapsedMs) {
+  const preset = nearestReturnMinutes(elapsedMs);
+  const timedLabel = formatStay(elapsedMs);
+  const presetLabel = t("{count} min", { count: preset });
+  const slider = `<div class="return-custom"><label class="field">${esc(t("Minutes"))}<input id="return-minutes" type="range" min="5" max="90" step="5" value="${preset}" dir="ltr" aria-label="${esc(t("Minutes"))}" aria-valuetext="${esc(presetLabel)}" /></label><span class="percent-now" id="return-minutes-now">${esc(presetLabel)}</span></div>`;
+  const adjusted = `<button class="primary" value="custom" type="submit">${esc(t("Use adjusted time."))}</button>`;
+  const timed = `<button class="primary return-timed" value="timed" type="submit"><strong>${esc(timedLabel)}</strong><span>${esc(t("Use timed value."))}</span></button>`;
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. The timer has stopped. Use that time, or adjust it.", { name }))}</p><menu class="stack-menu">${slider}${adjusted}${timed}<button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
   const minutes = modalEl.querySelector("#return-minutes");
   const readout = modalEl.querySelector("#return-minutes-now");
   minutes?.addEventListener("input", () => {
@@ -2949,6 +2959,11 @@ function chooseReturnEstimate(name) {
   modalEl.showModal();
   return new Promise((resolve) => {
     let choice = "";
+    const form = modalEl.querySelector("form");
+    form?.addEventListener("submit", (event) => {
+      const value = event.submitter?.value || "";
+      if (value) choice = value;
+    });
     modalEl.querySelectorAll("button[value]").forEach((button) => {
       button.addEventListener("click", () => {
         choice = button.value;
@@ -2960,12 +2975,12 @@ function chooseReturnEstimate(name) {
         resolve(`custom:${returnMinuteValue()}`);
         return;
       }
-      resolve(RETURN_ESTIMATES.some(([id]) => id === value) || value === "now" || value === "drop" ? value : "");
+      resolve(value === "timed" || value === "drop" ? value : "");
     }, { once: true });
   });
 }
 
-function finishHallReturn(course, pass, student, choice) {
+function finishHallReturn(course, pass, student, choice, stoppedAt = "") {
   if (choice === "drop") {
     course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
     course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
@@ -2980,11 +2995,14 @@ function finishHallReturn(course, pass, student, choice) {
     pass.estimate = "";
     pass.inAt = new Date(Date.parse(pass.outAt) + Number(custom[1]) * 60000).toISOString();
   } else if (estimate) {
-    pass.estimate = estimate[0];
-    pass.inAt = new Date(Date.parse(pass.outAt) + estimate[2] * 60000).toISOString();
-  } else {
     pass.estimate = "";
-    pass.inAt = new Date().toISOString();
+    pass.inAt = new Date(Date.parse(pass.outAt) + estimate[2] * 60000).toISOString();
+  } else if (choice === "timed" || choice === "now") {
+    pass.estimate = "";
+    const frozen = Date.parse(stoppedAt || pass.inAt);
+    pass.inAt = Number.isFinite(frozen) ? new Date(frozen).toISOString() : new Date().toISOString();
+  } else {
+    return;
   }
   persist();
   showToast("{name} is back. {time} out of class.", { name: studentFirstName(student), time: t(passStayLabel(pass)) });
@@ -2997,9 +3015,20 @@ async function toggleHall(course, studentId) {
   if (!Array.isArray(course.passes)) course.passes = [];
   const open = course.passes.find((pass) => pass.studentId === studentId && !pass.inAt);
   if (open) {
-    const choice = await chooseReturnEstimate(studentFirstName(student));
-    if (!choice) return;
-    finishHallReturn(course, open, student, choice);
+    const stoppedAt = new Date().toISOString();
+    open.inAt = stoppedAt;
+    open.estimate = "";
+    persist();
+    render();
+    const choice = await chooseReturnEstimate(studentFirstName(student), passSpan(open));
+    if (!choice) {
+      open.inAt = "";
+      persist();
+      render();
+      return;
+    }
+    finishHallReturn(course, open, student, choice, stoppedAt);
+    return;
   } else {
     const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
     ui.hallReason = reason;
