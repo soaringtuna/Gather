@@ -3343,7 +3343,6 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
     .join("");
   const seatNote = [
     hall ? t("Tap a student to sign them out. Tap again when they return.") : "",
-    picking ? t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }) : "",
     course.seatLocked ? "" : t("Drag tiles to rearrange them."),
   ].filter(Boolean).join(" ");
   const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
@@ -3358,6 +3357,7 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
         <label class="field">${esc(t("Rows"))}<input id="seat-rows" type="number" min="1" max="8" value="${layout.rows}" ${course.seatLocked ? "disabled" : ""} /></label>
         ${pickButtons}
       </div>`;
+  const levelSubmit = picking ? `<button type="button" class="primary full-button" data-action="multi-review">${esc(t("Submit Entries"))}</button>` : "";
   const listBody = hall
     ? hallList(course, weekStart)
     : `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>${pickButtons}</div>
@@ -3379,8 +3379,8 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
       </div>
       ${hall ? hallReasonButtons() : ""}
       ${listView
-        ? (course.students.length ? listBody : addStudents)
-        : `${tileBlock}${seatControls}`}
+        ? (course.students.length ? `${listBody}${levelSubmit}` : addStudents)
+        : `${tileBlock}${seatControls}${levelSubmit}`}
     </section>`;
 }
 
@@ -3396,7 +3396,6 @@ function renderClass(course) {
       <h2>${esc(t("NEW ENTRY DETAILS"))}</h2>
       ${course.students.length ? entryDetailsFields(course) : addStudents}
     </section>`;
-  const scoring = mode === "multi" && course.students.length ? `<section class="panel entry-panel is-multi">${multiEntryPanel(course)}</section>` : "";
   const goals = `<section class="panel week-plan">
       <h2>${esc(t("DATA COLLECTION GOALS"))}</h2>
       <label class="field week-date">${esc(t("Week Of"))}<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
@@ -3408,7 +3407,7 @@ function renderClass(course) {
       </div>
       <p class="week-note">${esc(target ? t(target === 1 ? "Each tile turns yellow until the student has {count} observation this week, then green." : "Each tile turns yellow until the student has {count} observations this week, then green.", { count: target }) : t("Choose your goal for number of entries per student for the week."))}</p>
     </section>`;
-  const body = mode === "multi" ? `${seatPlan}${details}${scoring}` : `${seatPlan}${details}${goals}`;
+  const body = mode === "multi" ? `${seatPlan}${details}` : `${seatPlan}${details}${goals}`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
     <div class="entry-switch">
@@ -3422,15 +3421,6 @@ function percentSlider({ id, min, max, value, disabled, attrs = "", readoutId = 
   const low = Number(min);
   const high = Number(max);
   return `<div class="percent-row"><label class="field">${esc(t("Percentage"))}<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="${esc(t("Percentage"))}" /></label><span class="percent-now"${readoutId ? ` id="${readoutId}"` : ""}>${esc(readout)}</span></div>`;
-}
-
-function multiEntryPanel() {
-  if (!ui.multi) return "";
-  const picked = ui.multi.ids.length;
-  return `<div class="multi-box">
-    <p class="sub">${esc(t(picked === 1 ? "{count} student selected." : "{count} students selected.", { count: picked }))}</p>
-    <button type="button" class="primary full-button" data-action="multi-review">${esc(t("Submit Entries"))}</button>
-  </div>`;
 }
 
 function studentFirstName(student) {
@@ -3610,7 +3600,9 @@ function newCaptureState(course, studentId, key = `${studentId}:new`) {
   const stickAssessment = !useBehaviour && !useSkill && !focusId && ui.stick.record !== "behaviour" && ui.stick.record !== "skill" ? ui.stick.expectationId : null;
   const preferred = useBehaviour ? behaviourFocusId : useSkill ? skillFocusId : useCustom ? "custom" : (focusId || stickSkill || stickAssessment);
   const record = useBehaviour ? "behaviour" : (useSkill || (preferred && preferred === stickSkill)) ? "skill" : "assessment";
-  const knownPreferred = preferred === "custom" || (record === "behaviour" ? knownBehaviour(course, preferred) : record === "skill" ? knownSkill(course, preferred) : knownExpectation(course, preferred));
+  const knownItem = record === "behaviour" ? knownBehaviour(course, preferred) : record === "skill" ? knownSkill(course, preferred) : knownExpectation(course, preferred);
+  const knownPreferred = preferred === "custom" || Boolean(knownItem);
+  const keptText = useCustom ? draft.text : (isUserExpectation(knownItem) ? (knownItem.detail || knownItem.label || "") : "");
   const evidence = ui.evidenceKind[course.id];
   return {
     key,
@@ -3620,7 +3612,7 @@ function newCaptureState(course, studentId, key = `${studentId}:new`) {
     kind: evidence === "conversation" || evidence === "observation" ? evidence : (ui.stick.kind || "observation"),
     record,
     expectationId: knownPreferred ? preferred : null,
-    customText: useCustom ? draft.text : "",
+    customText: keptText,
     saveCustom: useCustom ? draft.saveCustom : true,
     level: null,
     percent: 75,
@@ -3718,6 +3710,15 @@ function paintQuickEntry() {
       <button id="save-entry" class="save-bar save" type="button" data-action="save-quick-entry" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
     </section>
   </form>`;
+  const form = modalEl.querySelector("form.quick-capture");
+  form?.addEventListener("submit", (event) => event.preventDefault());
+  form?.querySelector("#entry-note")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (ui.capture) ui.capture.note = event.currentTarget.value;
+    event.currentTarget.blur();
+  });
   if (!modalEl.open) modalEl.showModal();
 }
 
@@ -4837,9 +4838,11 @@ function preparedEntry(course, capture) {
         expectationLabel = created.detail;
       }
     } else expectationId = null;
-    const draft = classDraft(course.id);
-    draft.text = "";
-    draft.saveCustom = true;
+    if (expectationId) {
+      const draft = classDraft(course.id);
+      draft.text = "";
+      draft.saveCustom = true;
+    }
   } else {
     const found = knownExpectation(course, capture.expectationId);
     if (isUserExpectation(found)) {
@@ -4892,7 +4895,6 @@ function rememberEntryChoice(course, payload, behaviourEntry, expectationId) {
     ui.behaviourFocus[course.id] = "";
     ui.skillFocus[course.id] = "";
     if (expectationId) ui.focus[course.id] = expectationId;
-    else if (ui.focus[course.id] === "custom") ui.focus[course.id] = "";
   }
 }
 
@@ -5465,7 +5467,7 @@ async function onClick(event) {
   }
   if (!event.target.closest(".course-search")) closeCourseResults();
   const target = event.target.closest("[data-action]");
-  const inQuick = Boolean(ui.quickEntry) && modalEl.classList.contains("quick-entry") && modalEl.contains(target);
+  const inQuick = Boolean(ui.quickEntry) && modalEl.contains(target);
   if (!target || (!appEl.contains(target) && !inQuick)) return;
   const action = target.dataset.action;
   const route = parseRoute();
@@ -7193,8 +7195,9 @@ function start() {
       selectWheelItem(wheelItem);
       return;
     }
-    if (!ui.quickEntry || !modalEl.classList.contains("quick-entry")) return;
+    if (!ui.quickEntry || !modalEl.contains(event.target)) return;
     if (!event.target.closest?.("[data-action]")) return;
+    modalEl.classList.add("quick-entry");
     onClick(event);
   });
   modalEl.addEventListener("input", (event) => {
