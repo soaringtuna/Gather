@@ -901,20 +901,26 @@ button.tool-stage { width: 100%; border: 0; }
 .class-focus input[type="text"],
 .class-focus select {
   display: block;
-  min-width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 .class-focus .topic-date {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 11rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
   gap: 8px;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .class-focus .topic-date .field,
 .class-focus .topic-date input {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+  height: 48px;
+  margin: 0;
+  box-sizing: border-box;
 }
 .seat-plan { display: flex; flex-direction: column; gap: 12px; background: #213faf; color: white; }
 .seat-plan h2,
@@ -991,7 +997,8 @@ button.tool-stage { width: 100%; border: 0; }
 .week-plan output { color: white; }
 .week-plan input,
 .week-plan select { color: var(--ink); }
-.week-date { max-width: 16rem; }
+.week-date { width: min(16rem, 100%); max-width: 100%; min-width: 0; box-sizing: border-box; }
+.week-plan .week-date input[type="date"] { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
 .goal-block { display: flex; flex-direction: column; gap: 8px; }
 .goal-label { margin: 0; font-weight: 700; }
 .goal-picks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
@@ -1451,6 +1458,12 @@ button.cal-day { cursor: pointer; }
 }
 .add-students { width: 100%; }
 .entry.is-focus { outline: 3px solid var(--ink); outline-offset: 2px; }
+#modal.entry-details { width: min(520px, calc(100vw - 24px)); }
+#modal.entry-details form { max-height: min(80vh, 680px); overflow: auto; }
+#modal .entry-pick-list { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+#modal .entry-pick-list button { width: 100%; text-align: left; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: white; color: var(--ink); font-weight: 650; }
+#modal .entry-pick-list button[aria-pressed="true"] { background: #121417; color: white; border-color: #121417; }
+#modal.entry-details h3 { margin: 4px 0 0; font-size: 1rem; }
 #modal.day-entries { width: min(480px, calc(100vw - 24px)); }
 #modal.day-entries form { max-height: min(80vh, 640px); overflow: auto; }
 #modal .day-entry .primary { width: 100%; }

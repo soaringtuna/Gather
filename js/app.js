@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=31";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=26";
+} from "./model.js?v=32";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=27";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2625,29 +2625,93 @@ function expectKind(course) {
 
 function entryDetailsFields(course) {
   const session = sessionOn(course, ui.date);
-  const kind = expectKind(course);
-  ui.expectKind[course.id] = kind;
-  const focusId = kind === "curriculum" ? (ui.focus[course.id] || "") : "";
-  const skillFocusId = kind === "skill" ? (ui.skillFocus[course.id] || "") : "";
-  const behaviourFocusId = kind === "behaviour" ? (ui.behaviourFocus[course.id] || "") : "";
-  const expectationOptions = expectationMenu(course, focusId);
-  const draft = classDraft(course.id);
-  const menus = {
-    curriculum: `<option value="">${esc(t("Choose a Curriculum Expectation"))}</option>${expectationOptions}${customExpectationOption(focusId === "custom")}`,
-    skill: `<option value="">${esc(t("Choose a Learning Skill Expectation"))}</option>${skillChoices(course, skillFocusId)}`,
-    behaviour: `<option value="">${esc(t("Choose A Behaviour Expectation"))}</option>${behaviourChoices(course, behaviourFocusId)}`,
-  };
-  const labels = { curriculum: "Curriculum Expectation", skill: "Learning Skill Expectation", behaviour: "Behaviour Expectation" };
-  const types = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
   return `<div class="class-focus">
     <div class="topic-date">
-      <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Current Class Topic (Optional)"))}" aria-label="${esc(t("Topic"))}" value="${esc(session?.topic || "")}" /></label>
+      <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Class Activity"))}" aria-label="${esc(t("Class Activity"))}" value="${esc(session?.topic || "")}" /></label>
       <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
     </div>
-    <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-action="expect-kind" data-kind="${id}" aria-pressed="${kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("")}</div>
-    <label class="field"><select id="focus-expectation" aria-label="${esc(t(labels[kind]))}">${menus[kind]}</select></label>
-    ${kind === "curriculum" && focusId === "custom" ? customExpectationFields({ text: draft.text, saveCustom: draft.saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" }) : ""}
+    <button type="button" class="primary full-button" data-action="create-entry">${esc(t("Create Entry"))}</button>
   </div>`;
+}
+
+function entryDetailOptions(course, kind) {
+  if (kind === "skill") return (course.learningSkills || []).map((item) => ({ id: item.id, label: item.label || item.detail || "" }));
+  if (kind === "behaviour") return (course.behaviourExpectations || []).map((item) => ({ id: item.id, label: item.label || "" }));
+  return [
+    ...loadedExpectations(course).map((item) => ({ id: item.id, label: item.label || item.detail || "" })),
+    { id: "custom", label: "Create Custom Expectation" },
+  ];
+}
+
+function openCreateEntry(course) {
+  const state = { kind: "", id: "" };
+  let choice = "";
+  let customText = classDraft(course.id).text || "";
+  let saveCustom = classDraft(course.id).saveCustom !== false;
+  const types = [["curriculum", "Curriculum"], ["skill", "Learning Skill"], ["behaviour", "Behaviour"]];
+  const headings = { curriculum: "Choose a Curriculum Expectation", skill: "Choose a Learning Skill Expectation", behaviour: "Choose A Behaviour Expectation" };
+  const emptyNotes = {
+    curriculum: "No curriculum expectations yet.",
+    skill: "No learning skills yet.",
+    behaviour: "No behaviour expectations yet.",
+  };
+  const captureCustom = () => {
+    const field = document.getElementById("class-custom-expectation");
+    if (field) customText = field.value;
+    const box = document.getElementById("class-save-custom");
+    if (box) saveCustom = box.checked;
+  };
+  const paint = () => {
+    const typeButtons = types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-entry-kind="${id}" aria-pressed="${state.kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("");
+    const options = state.kind ? entryDetailOptions(course, state.kind).filter((item) => item.id === "custom" || item.label) : [];
+    const choices = options.filter((item) => item.id !== "custom");
+    let list = "";
+    if (state.kind) {
+      const rows = options.map((item) => `<button type="button" data-entry-option="${esc(item.id)}" aria-pressed="${state.id === item.id ? "true" : "false"}">${esc(t(item.label))}</button>`).join("");
+      list = `<h3>${esc(t(headings[state.kind]))}</h3>${choices.length ? "" : `<p>${esc(t(emptyNotes[state.kind]))}</p>`}<div class="entry-pick-list" role="listbox" aria-label="${esc(t(headings[state.kind]))}">${rows}</div>`;
+      if (state.kind === "curriculum" && state.id === "custom") {
+        list += customExpectationFields({ text: customText, saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" });
+      }
+    }
+    modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Create Entry"))}</h2><p>${esc(t("What type of entry is this?"))}</p><div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>${list}<menu class="stack-menu"><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="save" type="submit">${esc(t("Save Entry Details"))}</button></menu></form>`;
+    modalEl.querySelectorAll("[data-entry-kind]").forEach((button) => {
+      button.addEventListener("click", () => {
+        captureCustom();
+        const kind = button.dataset.entryKind === "skill" || button.dataset.entryKind === "behaviour" ? button.dataset.entryKind : "curriculum";
+        if (state.kind !== kind) state.id = "";
+        state.kind = kind;
+        paint();
+      });
+    });
+    modalEl.querySelectorAll("[data-entry-option]").forEach((button) => {
+      button.addEventListener("click", () => {
+        captureCustom();
+        state.id = button.dataset.entryOption || "";
+        paint();
+      });
+    });
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        captureCustom();
+        if (button.value === "save" || button.value === "cancel") choice = button.value;
+      });
+    });
+  };
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
+  modalEl.classList.add("entry-details");
+  paint();
+  if (!modalEl.open) modalEl.showModal();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => {
+      modalEl.classList.remove("entry-details");
+      const value = choice || modalEl.returnValue;
+      if (value !== "save" || !state.kind || !state.id) {
+        resolve(null);
+        return;
+      }
+      resolve({ kind: state.kind, id: state.id, customText, saveCustom });
+    }, { once: true });
+  });
 }
 
 function seatLockIcon(locked) {
@@ -3290,10 +3354,11 @@ function renderClass(course) {
   if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
   const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
   const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
-  const details = `<section class="panel entry-panel${mode === "multi" ? " is-multi" : ""}">
+  const details = `<section class="panel entry-panel">
       <h2>${esc(t("NEW ENTRY DETAILS"))}</h2>
-      ${course.students.length ? `${entryDetailsFields(course)}${mode === "multi" ? multiEntryPanel(course) : ""}` : addStudents}
+      ${course.students.length ? entryDetailsFields(course) : addStudents}
     </section>`;
+  const scoring = mode === "multi" && course.students.length ? `<section class="panel entry-panel is-multi">${multiEntryPanel(course)}</section>` : "";
   const goals = `<section class="panel week-plan">
       <h2>${esc(t("DATA COLLECTION GOALS"))}</h2>
       <label class="field week-date">${esc(t("Week Of"))}<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
@@ -3305,7 +3370,7 @@ function renderClass(course) {
       </div>
       <p class="week-note">${esc(target ? t(target === 1 ? "Each tile turns yellow until the student has {count} observation this week, then green." : "Each tile turns yellow until the student has {count} observations this week, then green.", { count: target }) : t("Choose your goal for number of entries per student for the week."))}</p>
     </section>`;
-  const body = mode === "multi" ? `${seatPlan}${details}` : `${seatPlan}${details}${goals}`;
+  const body = mode === "multi" ? `${seatPlan}${details}${scoring}` : `${seatPlan}${details}${goals}`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
     <div class="entry-switch">
@@ -4569,7 +4634,7 @@ function renderSetup(course) {
         ${periodField(course.period)}
       </div>
       <div class="span-2">
-        <button class="primary full-button save" type="submit">${esc(t("Save Course Details"))}</button>
+        <button class="primary full-button" type="submit">${esc(t("Save Course Details"))}</button>
       </div>
     </form>`);
   const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
@@ -5447,6 +5512,25 @@ async function onClick(event) {
       ui.capture.record = record;
       ui.capture.expectationId = null;
       ui.capture.customText = "";
+    }
+    render();
+    return;
+  }
+  if (action === "create-entry" && course) {
+    const picked = await openCreateEntry(course);
+    if (!picked) return;
+    if (picked.id === "custom" && !String(picked.customText || "").trim()) {
+      showToast("Describe Your Expectation Here.");
+      return;
+    }
+    ui.expectKind[course.id] = picked.kind;
+    ui.focus[course.id] = picked.kind === "curriculum" ? picked.id : "";
+    ui.skillFocus[course.id] = picked.kind === "skill" ? picked.id : "";
+    ui.behaviourFocus[course.id] = picked.kind === "behaviour" ? picked.id : "";
+    if (picked.id === "custom") {
+      const draft = classDraft(course.id);
+      draft.text = picked.customText;
+      draft.saveCustom = picked.saveCustom !== false;
     }
     render();
     return;
