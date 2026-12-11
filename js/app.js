@@ -3706,8 +3706,8 @@ function paintQuickEntry() {
     <section class="dock ${capture.touched ? "is-set" : ""}">
       <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="pick-level" data-level="0" aria-pressed="${capture.touched && capture.level === "0"}">${esc(t("< Level 1"))}</button></div>
       ${percentSlider({ id: "entry-percent", min: chosenLevel ? chosenLevel.min : 0, max: chosenLevel ? chosenLevel.max : 100, value: entryPercent, disabled: !capture.touched, readoutId: "entry-percent-readout", readout: capture.touched ? `${entryPercent}%` : "" })}
-      <button type="button" class="ghost full-button cancel-entry" data-action="cancel-quick-entry">${esc(t("Cancel"))}</button>
-      <button id="save-entry" class="save-bar save" type="button" data-action="save-quick-entry" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
+      <button id="save-entry" class="primary full-button" type="button" data-action="save-quick-entry" ${ready ? "" : "disabled"}>${esc(saveLabel)}</button>
+      <button type="button" class="danger full-button cancel-entry" data-action="cancel-quick-entry">${esc(t("Cancel"))}</button>
     </section>
   </form>`;
   const form = modalEl.querySelector("form.quick-capture");
