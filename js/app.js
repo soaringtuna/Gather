@@ -2951,36 +2951,50 @@ function chooseReturnEstimate(name, elapsedMs) {
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. The timer has stopped. Use that time, or adjust it.", { name }))}</p><menu class="stack-menu">${slider}${adjusted}${timed}<button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
   const minutes = modalEl.querySelector("#return-minutes");
   const readout = modalEl.querySelector("#return-minutes-now");
-  minutes?.addEventListener("input", () => {
-    const label = t("{count} min", { count: returnMinuteValue() });
+  let pickedMinutes = preset;
+  const rememberMinutes = () => {
+    pickedMinutes = returnMinuteValue();
+    const label = t("{count} min", { count: pickedMinutes });
     if (readout) readout.textContent = label;
-    minutes.setAttribute("aria-valuetext", label);
-  });
+    minutes?.setAttribute("aria-valuetext", label);
+  };
+  minutes?.addEventListener("input", rememberMinutes);
+  minutes?.addEventListener("change", rememberMinutes);
   modalEl.showModal();
   return new Promise((resolve) => {
     let choice = "";
-    const form = modalEl.querySelector("form");
-    form?.addEventListener("submit", (event) => {
-      const value = event.submitter?.value || "";
-      if (value) choice = value;
-    });
     modalEl.querySelectorAll("button[value]").forEach((button) => {
       button.addEventListener("click", () => {
-        choice = button.value;
+        if (button.value === "custom") {
+          rememberMinutes();
+          choice = `custom:${pickedMinutes}`;
+          return;
+        }
+        if (button.value === "timed" || button.value === "drop") choice = button.value;
       });
     });
     modalEl.addEventListener("close", () => {
       const value = choice || modalEl.returnValue;
       if (value === "custom") {
-        resolve(`custom:${returnMinuteValue()}`);
+        resolve(`custom:${pickedMinutes}`);
         return;
       }
-      resolve(value === "timed" || value === "drop" ? value : "");
+      resolve(/^custom:\d+$/.test(value) || value === "timed" || value === "drop" ? value : "");
     }, { once: true });
   });
 }
 
+function liveHallPass(courseId, passId) {
+  const course = courseById(courseId);
+  const pass = course?.passes?.find((item) => item.id === passId);
+  return pass ? { course, pass } : null;
+}
+
 function finishHallReturn(course, pass, student, choice, stoppedAt = "") {
+  const live = liveHallPass(course?.id, pass?.id) || { course, pass };
+  course = live.course;
+  pass = live.pass;
+  if (!course || !pass) return;
   if (choice === "drop") {
     course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
     course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
@@ -3016,18 +3030,25 @@ async function toggleHall(course, studentId) {
   const open = course.passes.find((pass) => pass.studentId === studentId && !pass.inAt);
   if (open) {
     const stoppedAt = new Date().toISOString();
-    open.inAt = stoppedAt;
-    open.estimate = "";
+    const courseId = course.id;
+    const passId = open.id;
+    const stopping = liveHallPass(courseId, passId);
+    if (!stopping) return;
+    stopping.pass.inAt = stoppedAt;
+    stopping.pass.estimate = "";
     persist();
     render();
-    const choice = await chooseReturnEstimate(studentFirstName(student), passSpan(open));
+    const elapsed = passSpan(stopping.pass);
+    const choice = await chooseReturnEstimate(studentFirstName(student), elapsed);
+    const pending = liveHallPass(courseId, passId);
+    if (!pending) return;
     if (!choice) {
-      open.inAt = "";
+      pending.pass.inAt = "";
       persist();
       render();
       return;
     }
-    finishHallReturn(course, open, student, choice, stoppedAt);
+    finishHallReturn(pending.course, pending.pass, student, choice, stoppedAt);
     return;
   } else {
     const reason = HALL_REASONS.some(([id]) => id === ui.hallReason) ? ui.hallReason : "bathroom";
