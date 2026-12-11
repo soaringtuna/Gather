@@ -1458,12 +1458,61 @@ button.cal-day { cursor: pointer; }
 }
 .add-students { width: 100%; }
 .entry.is-focus { outline: 3px solid var(--ink); outline-offset: 2px; }
-#modal.entry-details { width: min(520px, calc(100vw - 24px)); }
-#modal.entry-details form { max-height: min(80vh, 680px); overflow: auto; }
+.entry-saved { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.entry-saved p, .entry-saved strong { margin: 0; overflow-wrap: anywhere; }
+.entry-saved-kind { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+#modal.entry-details {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+#modal.entry-details form { height: 100%; max-height: none; overflow: hidden; padding: 0; gap: 0; box-sizing: border-box; }
+#modal.entry-details .entry-details-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+#modal.entry-details .entry-details-bar h2 { margin: 0; }
+#modal.entry-details .entry-details-bar p { grid-column: 1 / -1; margin: 0; }
+#modal.entry-details .entry-details-bar .expect-kind-row { grid-column: 1 / -1; }
+#modal.entry-details .entry-cancel {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+}
+#modal.entry-details .entry-cancel svg { width: 22px; height: 22px; display: block; margin: 0 auto; }
+#modal.entry-details .entry-details-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#modal.entry-details menu.stack-menu {
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
 #modal .entry-pick-list { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 #modal .entry-pick-list button { width: 100%; text-align: left; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: white; color: var(--ink); font-weight: 650; }
 #modal .entry-pick-list button[aria-pressed="true"] { background: #121417; color: white; border-color: #121417; }
-#modal.entry-details h3 { margin: 4px 0 0; font-size: 1rem; }
+#modal.entry-details h3 { margin: 0; font-size: 1rem; }
 #modal.day-entries { width: min(480px, calc(100vw - 24px)); }
 #modal.day-entries form { max-height: min(80vh, 640px); overflow: auto; }
 #modal .day-entry .primary { width: 100%; }

@@ -172,6 +172,7 @@ const FR = {
   "Current Class Topic (Optional)": "Sujet du cours (facultatif)",
   "Class Activity": "Activité de classe",
   "Create Entry": "Créer l'entrée",
+  "Edit Entry Details": "Modifier les détails de l'entrée",
   "Save Entry Details": "Enregistrer les détails de l'entrée",
   "What type of entry is this?": "Quel type d'entrée est-ce ?",
   "No curriculum expectations yet.": "Aucune attente du curriculum pour le moment.",

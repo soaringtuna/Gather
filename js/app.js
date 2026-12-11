@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=32";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=27";
+} from "./model.js?v=33";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=28";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2623,14 +2623,35 @@ function expectKind(course) {
   return "curriculum";
 }
 
+function savedEntryDetail(course) {
+  const kind = ui.expectKind[course.id];
+  if (kind !== "skill" && kind !== "behaviour" && kind !== "curriculum") return null;
+  const id = kind === "skill" ? ui.skillFocus[course.id] : kind === "behaviour" ? ui.behaviourFocus[course.id] : ui.focus[course.id];
+  if (!id) return null;
+  const typeLabels = { curriculum: "Curriculum", skill: "Learning Skill", behaviour: "Behaviour" };
+  if (id === "custom") {
+    const text = String(classDraft(course.id).text || "").trim();
+    if (!text) return null;
+    return { kind, id, typeLabel: typeLabels[kind], label: text };
+  }
+  const option = entryDetailOptions(course, kind).find((item) => item.id === id);
+  if (!option?.label) return null;
+  return { kind, id, typeLabel: typeLabels[kind], label: option.label };
+}
+
 function entryDetailsFields(course) {
   const session = sessionOn(course, ui.date);
+  const saved = savedEntryDetail(course);
+  const summary = saved
+    ? `<div class="entry-saved"><p class="entry-saved-kind">${esc(t(saved.typeLabel))}</p><strong>${esc(saved.label)}</strong></div>`
+    : "";
   return `<div class="class-focus">
     <div class="topic-date">
       <label class="field"><input id="class-topic" type="text" placeholder="${esc(t("Class Activity"))}" aria-label="${esc(t("Class Activity"))}" value="${esc(session?.topic || "")}" /></label>
       <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
     </div>
-    <button type="button" class="primary full-button" data-action="create-entry">${esc(t("Create Entry"))}</button>
+    ${summary}
+    <button type="button" class="primary full-button" data-action="create-entry">${esc(t("Edit Entry Details"))}</button>
   </div>`;
 }
 
@@ -2644,7 +2665,8 @@ function entryDetailOptions(course, kind) {
 }
 
 function openCreateEntry(course) {
-  const state = { kind: "", id: "" };
+  const saved = savedEntryDetail(course);
+  const state = { kind: saved?.kind || "", id: saved?.id || "" };
   let choice = "";
   let customText = classDraft(course.id).text || "";
   let saveCustom = classDraft(course.id).saveCustom !== false;
@@ -2673,7 +2695,16 @@ function openCreateEntry(course) {
         list += customExpectationFields({ text: customText, saveCustom, textId: "class-custom-expectation", checkId: "class-save-custom" });
       }
     }
-    modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Create Entry"))}</h2><p>${esc(t("What type of entry is this?"))}</p><div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>${list}<menu class="stack-menu"><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="save" type="submit">${esc(t("Save Entry Details"))}</button></menu></form>`;
+    modalEl.innerHTML = `<form method="dialog">
+      <header class="entry-details-bar">
+        <h2>${esc(t("Edit Entry Details"))}</h2>
+        <button class="entry-cancel" value="cancel" type="submit" aria-label="${esc(t("Cancel"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.29 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg></button>
+        <p>${esc(t("What type of entry is this?"))}</p>
+        <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>
+      </header>
+      <div class="entry-details-scroll">${list}</div>
+      <menu class="stack-menu"><button class="primary" value="save" type="submit">${esc(t("Save Entry Details"))}</button></menu>
+    </form>`;
     modalEl.querySelectorAll("[data-entry-kind]").forEach((button) => {
       button.addEventListener("click", () => {
         captureCustom();
