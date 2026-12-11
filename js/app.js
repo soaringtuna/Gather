@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=23";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=24";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=25";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=19";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=23";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=18";
+} from "./model.js?v=26";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=21";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -51,6 +51,7 @@ let ui = {
   setupTab: "course",
   entryMode: "single",
   hallReason: "bathroom",
+  hallLogOpen: {},
   entriesOpen: {},
   checkpointDraft: {},
   multi: null,
@@ -2692,6 +2693,18 @@ function hallReasonBits(byReason) {
     .map(([id, label]) => t(`${label} {count}`, { count: byReason[id] }));
 }
 
+function outTimeTable(course, studentId) {
+  const passes = passesForStudent(course, studentId);
+  const totals = hallTotals(passes);
+  const time = totals.count ? formatStay(totals.span) : t("{count} min", { count: 0 });
+  const countLabel = t(totals.count === 1 ? "{count} time" : "{count} times", { count: totals.count });
+  const reasons = hallReasonBits(totals.byReason).join(" · ");
+  const open = passes.some((pass) => !pass.inAt);
+  const reasonText = reasons ? `${reasons}${open ? t(" · out now") : ""}` : "—";
+  const label = t(totals.count === 1 ? "{count} time out of class · {time}" : "{count} times out of class · {time}", { count: totals.count, time });
+  return `<div class="out-time"><table aria-label="${esc(label)}"><tr><td title="${esc(countLabel)}">${esc(String(totals.count))}</td><td title="${esc(time)}">${esc(time)}</td><td title="${esc(reasonText)}">${esc(reasonText)}</td></tr></table></div>`;
+}
+
 function hallRosterLine(course, studentId) {
   const passes = passesForStudent(course, studentId);
   if (!passes.length) return "";
@@ -2933,6 +2946,10 @@ function askIfStillOut({ course, pass, student }) {
   });
 }
 
+function trashIcon() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3.5h6l.7 1.5H20v2H4v-2h4.3L9 3.5zM6.2 9h11.6l-.8 11.2a1.5 1.5 0 0 1-1.5 1.3H8.5a1.5 1.5 0 0 1-1.5-1.3L6.2 9z"/></svg>`;
+}
+
 function hallReasonIcon(id) {
   const paths = {
     bathroom: `<circle cx="12" cy="7" r="3.1" fill="currentColor"/><path fill="currentColor" d="M6.2 20.5v-1c0-3 2.5-5.1 5.8-5.1s5.8 2.1 5.8 5.1v1H6.2z"/>`,
@@ -2960,11 +2977,11 @@ function renderHall(course) {
   }
   const logRows = listViewStudents(course).filter((student) => grouped.has(student.id));
   const log = logRows.length
-    ? `<ul class="hall-log">${logRows.map((student) => {
-        const passes = grouped.get(student.id);
-        const latest = [...passes].sort((a, b) => b.outAt.localeCompare(a.outAt))[0];
-        return `<li class="hall-log-item"><p><strong>${esc(studentName(student))}</strong> · ${esc(hallCountLine(passes))}</p><button type="button" class="text-button" data-action="delete-pass" data-pass="${esc(latest.id)}">${esc(t("Delete"))}</button></li>`;
-      }).join("")}</ul>`
+    ? `<div class="hall-log">${logRows.map((student) => {
+        const passes = [...grouped.get(student.id)].sort((a, b) => b.outAt.localeCompare(a.outAt));
+        const rows = passes.map((pass) => `<li class="hall-pass"><p>${esc(t(hallReasonLabel(pass.reason)))} · ${esc(passLine(pass))}</p><button type="button" class="trash-button" data-action="delete-pass" data-pass="${esc(pass.id)}" aria-label="${esc(t("Delete"))}">${trashIcon()}</button></li>`).join("");
+        return `<details class="hall-fold" data-hall-log="${esc(student.id)}"${ui.hallLogOpen[student.id] ? " open" : ""}><summary><p><strong>${esc(studentName(student))}</strong> · ${esc(hallCountLine(passes))}</p></summary><ul class="hall-passes">${rows}</ul></details>`;
+      }).join("")}</div>`
     : `<p class="sub">${esc(t("No out-of-class records yet."))}</p>`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
@@ -3677,7 +3694,7 @@ function renderRoster(course) {
     .filter((student) => !query || studentName(student).toLowerCase().includes(query))
     .map((student) => {
       const summary = summarizeStudent(course, student);
-      const bars = levelCountTiles(summary.byLevel, `<span class="behaviour-count" title="Behaviour recordings">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`);
+      const bars = levelCountTiles(summary.byLevel, `${outTimeTable(course, student.id)}<span class="behaviour-count" title="Behaviour recordings">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`);
       return `<article class="card summary-card">
         <a class="summary-row" href="${studentHref(course.id, student.id)}">
           <span class="summary-person">
@@ -3689,7 +3706,6 @@ function renderRoster(course) {
             <p class="sub">${esc(t("{count} conversations · {saw} observations", { count: summary.counts.conversation, saw: summary.counts.observation }))}${summary.behaviour.length ? ` · ${esc(t(summary.behaviour.length === 1 ? "{count} behaviour entry" : "{count} behaviour entries", { count: summary.behaviour.length }))}` : ""}${hallRosterLine(course, student.id) ? ` · ${esc(hallRosterLine(course, student.id))}` : ""}</p>
           </div>
         </a>
-        <div class="summary-calendar">${levelCalendar(summary.entries, studentName(student), student.id)}</div>
         <div class="summary-actions noprint">
           <button type="button" class="ghost" data-action="export-student-pdf" data-student="${esc(student.id)}">${esc(t("Export Individual PDF Report"))}</button>
         </div>
@@ -3867,8 +3883,13 @@ function levelCalendar(entries, studentLabel, studentId) {
   const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex, 0).getDate();
   const byDay = new Map();
+  const behaviourDays = new Set();
   for (const entry of entries) {
     if (!String(entry.date || "").startsWith(`${month}-`)) continue;
+    if (isBehaviourEntry(entry)) {
+      behaviourDays.add(entry.date);
+      continue;
+    }
     if (!LEVEL_TONE[Number(entry.level)]) continue;
     if (!byDay.has(entry.date)) byDay.set(entry.date, []);
     byDay.get(entry.date).push(entry);
@@ -3878,14 +3899,26 @@ function levelCalendar(entries, studentLabel, studentId) {
   for (let day = 1; day <= daysInMonth; day += 1) {
     const iso = `${month}-${String(day).padStart(2, "0")}`;
     const tone = averageEntryColor(byDay.get(iso) || []);
-    const label = tone
-      ? t("{date}, average level {level} from {count}", { date: formatDate(iso), level: tone.average.toFixed(1), count: t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) })
-      : t("{date}, no entries", { date: formatDate(iso) });
+    const behaviour = behaviourDays.has(iso);
+    const countLabel = tone ? t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) : "";
+    const label = tone && behaviour
+      ? t("{date}, average level {level} from {count}, with a behaviour entry", { date: formatDate(iso), level: tone.average.toFixed(1), count: countLabel })
+      : tone
+        ? t("{date}, average level {level} from {count}", { date: formatDate(iso), level: tone.average.toFixed(1), count: countLabel })
+        : behaviour
+          ? t("{date}, behaviour entry", { date: formatDate(iso) })
+          : t("{date}, no entries", { date: formatDate(iso) });
     const todayClass = iso === today ? " is-today" : "";
-    if (!tone) {
+    const kindClass = tone && behaviour ? " is-split" : behaviour ? " is-behaviour" : "";
+    const style = tone && behaviour
+      ? ` style="background:linear-gradient(135deg, #5b21b6 50%, ${tone.background} 50%)"`
+      : tone
+        ? ` style="background:${tone.background};color:${tone.color}"`
+        : "";
+    if (!tone && !behaviour) {
       cells.push(`<span class="cal-day${todayClass}" title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
     } else {
-      cells.push(`<button type="button" class="cal-day${todayClass}" style="background:${tone.background};color:${tone.color}" data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}</button>`);
+      cells.push(`<button type="button" class="cal-day${kindClass}${todayClass}"${style} data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}</button>`);
     }
   }
   return `<div class="day-calendar" role="group" aria-label="${esc(t("Daily levels for {name}", { name: studentLabel }))}">
@@ -4116,7 +4149,7 @@ function renderStudent(course, student) {
     .join("");
   const curriculumEntries = summary.entries.filter((entry) => evidenceRecord(course, entry) === "curriculum");
   const skillEntries = summary.entries.filter((entry) => evidenceRecord(course, entry) === "skill");
-  return `<div class="stack">
+  return `<div class="stack student-page">
     <div class="student-head">
       <a href="${hrefFor(course.id, "roster")}">${esc(t("← Summary"))}</a>
       <div class="student-actions noprint">
@@ -4129,11 +4162,11 @@ function renderStudent(course, student) {
       <div class="calendar-pair">
         <div class="summary-calendar">
           ${levelCalendar(summary.entries, studentName(student), student.id)}
-          <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded on that day."))}</p>
+          <p class="sub"><strong>${esc(t("Daily Levels"))}:</strong> ${esc(t("Each day uses the average colour of that student's levels recorded on that day. Purple is a behaviour entry. A diagonal split means a behaviour entry and another entry on the same day."))}</p>
         </div>
         <div class="summary-calendar">
           ${hallCalendar(passesForStudent(course, student.id), studentName(student))}
-          <p class="sub">${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
+          <p class="sub"><strong>${esc(t("Out of Class"))}:</strong> ${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
         </div>
       </div>
     </section>
@@ -4985,7 +5018,7 @@ async function onClick(event) {
     if (!pass) return;
     const student = studentById(course, pass.studentId);
     const name = student ? studentName(student) : t("Student");
-    const ok = await confirmAction(t("Delete the latest out-of-class record for {name}?", { name }), "Delete");
+    const ok = await confirmAction(t("Delete this out-of-class record for {name}?", { name }), "Delete");
     if (!ok) return;
     course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
     course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
@@ -6502,6 +6535,10 @@ function onSetupFold(event) {
     if (fold.open) scrollOpenedPanel(fold);
     return;
   }
+  if (fold.dataset.hallLog) {
+    ui.hallLogOpen[fold.dataset.hallLog] = fold.open;
+    return;
+  }
   if (!fold.dataset.fold) return;
   if (!fold.open) {
     ui.setupOpen[fold.dataset.fold] = false;
@@ -6605,6 +6642,7 @@ function start() {
   appEl.addEventListener("pointercancel", onPointerUp);
   importEl.addEventListener("change", onImport);
   window.addEventListener("google-access-ready", () => refreshGoogleFields());
+  window.addEventListener("google-signin-refresh", () => showToast("Refreshing Google sign-in."));
   window.addEventListener("google-access-ended", () => {
     restoreGoogleSession().finally(() => refreshGoogleFields());
   });
@@ -6628,6 +6666,7 @@ async function resumeGoogle() {
   if (picked?.folder) rememberFolder(picked.folder);
   const result = await takeGoogleResult();
   const silent = result?.pending === "silent";
+  if (silent) showToast("Refreshing Google sign-in.");
   if (result?.email) rememberGoogleAccount(googleEmail(result.email) || result.email);
   if (result?.error && !silent) showToast(result.error);
   if (result && !silent) showGoogleSetupAfterSignIn();

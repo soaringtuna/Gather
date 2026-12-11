@@ -149,11 +149,16 @@ function markAccessExpired() {
   window.dispatchEvent(new Event("google-access-ended"));
 }
 
+function noteGoogleRefresh() {
+  window.dispatchEvent(new Event("google-signin-refresh"));
+}
+
 function scheduleRefresh(saved) {
   clearTimeout(refreshTimer);
   if (!saved?.expires) return;
   const delay = Math.max(5000, saved.expires - Date.now() - 60000);
   refreshTimer = setTimeout(() => {
+    noteGoogleRefresh();
     const email = googleAccountEmail();
     const previous = readAccessRecord();
     const scope = refreshScope(previous?.scope);
@@ -223,6 +228,7 @@ export function restoreGoogleSession({ redirect = false } = {}) {
   const previous = readAccessRecord();
   const email = googleAccountEmail();
   if (!previous && !email) return Promise.resolve(null);
+  noteGoogleRefresh();
   const scope = refreshScope(previous?.scope);
   restorePromise = silentToken(scope, email).then((saved) => {
     if (saved || scope === IDENTITY) return saved;
