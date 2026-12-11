@@ -1454,6 +1454,9 @@ button.cal-day { cursor: pointer; }
 #modal.day-entries { width: min(480px, calc(100vw - 24px)); }
 #modal.day-entries form { max-height: min(80vh, 640px); overflow: auto; }
 #modal .day-entry .primary { width: 100%; }
+#modal .hall-day-pass { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+#modal .hall-day-copy { min-width: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+#modal .hall-day-copy p { margin: 0; }
 @media (max-width: 480px) {
   .cal-grid { gap: 3px; }
   .cal-day { font-size: 0.68rem; border-radius: 6px; }

@@ -253,7 +253,7 @@ function confirmDetails({ title = "", body = "", confirmLabel = "Delete" }) {
     <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
     <button class="${/delete|erase|remove|clear/i.test(confirmLabel) ? "danger" : "primary"}" value="ok" type="submit">${esc(t(confirmLabel))}</button>
   </menu></form>`;
-  modalEl.showModal();
+  if (!modalEl.open) modalEl.showModal();
   return new Promise((resolve) => {
     modalEl.addEventListener("close", () => resolve(modalEl.returnValue === "ok"), { once: true });
   });
@@ -4232,14 +4232,49 @@ function showDayEntries(course, student, entries) {
   if (!modalEl.open) modalEl.showModal();
 }
 
+async function confirmDeleteHallPass(course, pass) {
+  const current = courseById(course?.id) || course;
+  const record = current?.passes?.find((item) => item.id === pass?.id);
+  if (!current || !record) return false;
+  const student = studentById(current, record.studentId);
+  const name = student ? studentName(student) : t("Student");
+  const ok = await confirmAction(t("Delete this out-of-class record for {name}?", { name }), "Delete");
+  if (!ok) return false;
+  const live = liveHallPass(current.id, record.id);
+  if (!live) return false;
+  live.course.deletedPassIds = [...new Set([...(live.course.deletedPassIds || []), record.id])];
+  live.course.passes = coursePasses(live.course).filter((item) => item.id !== record.id);
+  persist();
+  render();
+  return true;
+}
+
 function showHallDay(course, student, date) {
-  const passes = passesForStudent(course, student.id).filter((pass) => pass.date === date).sort((a, b) => a.outAt.localeCompare(b.outAt));
-  if (!passes.length) return;
-  const cards = passes.map((pass) => `<article class="entry day-entry"><header><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><span>${esc(t(passStayLabel(pass)))}</span></header><p>${esc(passLine(pass))}</p></article>`).join("");
+  const fresh = courseById(course?.id) || course;
+  const passes = passesForStudent(fresh, student.id).filter((pass) => pass.date === date).sort((a, b) => a.outAt.localeCompare(b.outAt));
+  if (!passes.length) {
+    if (modalEl.open) modalEl.close();
+    return;
+  }
+  const cards = passes.map((pass) => `<article class="entry day-entry hall-day-pass"><div class="hall-day-copy"><header><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><span>${esc(t(passStayLabel(pass)))}</span></header><p>${esc(passLine(pass))}</p></div><button type="button" class="trash-button" data-action="delete-pass" data-pass="${esc(pass.id)}" aria-label="${esc(t("Delete"))}">${trashIcon()}</button></article>`).join("");
   modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
   modalEl.classList.add("day-entries");
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(studentName(student))}</h2><p class="sub">${esc(formatDate(date))}</p>${cards}<menu><button class="ghost" value="close" type="submit">${esc(t("Close"))}</button></menu></form>`;
-  modalEl.addEventListener("close", () => modalEl.classList.remove("day-entries"), { once: true });
+  const onClick = async (event) => {
+    const button = event.target.closest?.("[data-action='delete-pass']");
+    if (!button || !modalEl.contains(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pass = coursePasses(courseById(fresh.id) || fresh).find((item) => item.id === button.dataset.pass);
+    if (!pass) return;
+    await confirmDeleteHallPass(fresh, pass);
+    showHallDay(courseById(fresh.id) || fresh, student, date);
+  };
+  modalEl.addEventListener("click", onClick);
+  modalEl.addEventListener("close", () => {
+    modalEl.removeEventListener("click", onClick);
+    modalEl.classList.remove("day-entries");
+  }, { once: true });
   if (!modalEl.open) modalEl.showModal();
 }
 
@@ -5250,15 +5285,7 @@ async function onClick(event) {
   if (action === "hall-toggle" && course) return toggleHall(course, target.dataset.student);
   if (action === "delete-pass" && course) {
     const pass = coursePasses(course).find((item) => item.id === target.dataset.pass);
-    if (!pass) return;
-    const student = studentById(course, pass.studentId);
-    const name = student ? studentName(student) : t("Student");
-    const ok = await confirmAction(t("Delete this out-of-class record for {name}?", { name }), "Delete");
-    if (!ok) return;
-    course.deletedPassIds = [...new Set([...(course.deletedPassIds || []), pass.id])];
-    course.passes = coursePasses(course).filter((item) => item.id !== pass.id);
-    persist();
-    render();
+    if (pass) await confirmDeleteHallPass(course, pass);
     return;
   }
   if (action === "google-sign-in") {
