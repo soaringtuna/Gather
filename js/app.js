@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=33";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=28";
+} from "./model.js?v=34";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=29";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2634,22 +2634,21 @@ function savedEntryDetail(course) {
   const id = kind === "skill" ? ui.skillFocus[course.id] : kind === "behaviour" ? ui.behaviourFocus[course.id] : ui.focus[course.id];
   if (!id) return null;
   const typeLabels = { curriculum: "Curriculum", skill: "Learning Skill", behaviour: "Behaviour" };
-  const evidenceLabel = ui.evidenceKind[course.id] === "conversation" ? "Conversation" : "Observation";
   if (id === "custom") {
     const text = String(classDraft(course.id).text || "").trim();
     if (!text) return null;
-    return { kind, id, typeLabel: typeLabels[kind], evidenceLabel, label: text };
+    return { kind, id, typeLabel: typeLabels[kind], label: text };
   }
   const option = entryDetailOptions(course, kind).find((item) => item.id === id);
   if (!option?.label) return null;
-  return { kind, id, typeLabel: typeLabels[kind], evidenceLabel, label: option.label };
+  return { kind, id, typeLabel: typeLabels[kind], label: option.label };
 }
 
 function entryDetailsFields(course) {
   const session = sessionOn(course, ui.date);
   const saved = savedEntryDetail(course);
   const summary = saved
-    ? `<div class="entry-saved"><p class="entry-saved-kind">${esc(t(saved.evidenceLabel))}</p><p class="entry-saved-kind">${esc(t(saved.typeLabel))}</p><strong>${esc(saved.label)}</strong></div>`
+    ? `<div class="entry-saved"><p class="entry-saved-kind">${esc(t(saved.typeLabel))}</p><strong>${esc(saved.label)}</strong></div>`
     : "";
   return `<div class="class-focus">
     <div class="topic-date">
@@ -2672,11 +2671,7 @@ function entryDetailOptions(course, kind) {
 
 function openCreateEntry(course) {
   const saved = savedEntryDetail(course);
-  const state = {
-    kind: saved?.kind || "",
-    id: saved?.id || "",
-    evidence: ui.evidenceKind[course.id] === "conversation" ? "conversation" : "observation",
-  };
+  const state = { kind: saved?.kind || "", id: saved?.id || "" };
   let choice = "";
   let customText = classDraft(course.id).text || "";
   let saveCustom = classDraft(course.id).saveCustom !== false;
@@ -2694,10 +2689,6 @@ function openCreateEntry(course) {
     if (box) saveCustom = box.checked;
   };
   const paint = (scrollTop = 0) => {
-    const evidenceButtons = ["observation", "conversation"].map((id) => {
-      const kind = KINDS.find((item) => item.id === id);
-      return `<button type="button" class="kind-btn ${id === "observation" ? "observation" : ""}" data-evidence-kind="${id}" aria-pressed="${state.evidence === id ? "true" : "false"}">${esc(t(kind.label))}</button>`;
-    }).join("");
     const typeButtons = types.map(([id, label]) => `<button type="button" class="kind-btn expect-kind" data-entry-kind="${id}" aria-pressed="${state.kind === id ? "true" : "false"}">${esc(t(label))}</button>`).join("");
     const options = state.kind ? entryDetailOptions(course, state.kind).filter((item) => item.id === "custom" || item.label) : [];
     const choices = options.filter((item) => item.id !== "custom");
@@ -2713,7 +2704,6 @@ function openCreateEntry(course) {
       <header class="entry-details-bar">
         <h2>${esc(t("Edit Entry Details"))}</h2>
         <button class="entry-cancel" value="cancel" type="submit" aria-label="${esc(t("Cancel"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.29 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg></button>
-        <div class="kind-row" role="group" aria-label="${esc(t("Observation"))} / ${esc(t("Conversation"))}">${evidenceButtons}</div>
         <p>${esc(t("What type of entry is this?"))}</p>
         <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>
       </header>
@@ -2722,16 +2712,6 @@ function openCreateEntry(course) {
     </form>`;
     const scroller = modalEl.querySelector(".entry-details-scroll");
     if (scroller) scroller.scrollTop = scrollTop;
-    modalEl.querySelectorAll("[data-evidence-kind]").forEach((button) => {
-      button.addEventListener("click", () => {
-        captureCustom();
-        const next = button.dataset.evidenceKind === "conversation" ? "conversation" : "observation";
-        if (state.evidence === next) return;
-        const top = modalEl.querySelector(".entry-details-scroll")?.scrollTop || 0;
-        state.evidence = next;
-        paint(top);
-      });
-    });
     modalEl.querySelectorAll("[data-entry-kind]").forEach((button) => {
       button.addEventListener("click", () => {
         captureCustom();
@@ -2767,7 +2747,7 @@ function openCreateEntry(course) {
         resolve(null);
         return;
       }
-      resolve({ kind: state.kind, id: state.id, customText, saveCustom, evidence: state.evidence });
+      resolve({ kind: state.kind, id: state.id, customText, saveCustom });
     }, { once: true });
   });
 }
@@ -3444,23 +3424,11 @@ function percentSlider({ id, min, max, value, disabled, attrs = "", readoutId = 
   return `<div class="percent-row"><label class="field">${esc(t("Percentage"))}<input id="${id}" ${attrs} dir="ltr" type="range" min="${low}" max="${high}" step="1" value="${value}" ${disabled ? "disabled" : ""} aria-label="${esc(t("Percentage"))}" /></label><span class="percent-now"${readoutId ? ` id="${readoutId}"` : ""}>${esc(readout)}</span></div>`;
 }
 
-function multiEntryPanel(course) {
+function multiEntryPanel() {
   if (!ui.multi) return "";
-  const picked = new Set(ui.multi.ids);
-  const levelButtons = LEVELS.filter((item) => item.id !== "0")
-    .map((item) => `<button type="button" class="level-btn" data-action="multi-level" data-level="${item.id}" aria-pressed="${ui.multi.level === item.id}"><b>${item.short}</b><small>${item.band}</small></button>`)
-    .join("");
-  const chosen = levelById(ui.multi.level);
-  const percent = chosen
-    ? Math.min(chosen.max, Math.max(chosen.min, Math.round(Number(ui.multi.percent ?? chosen.midpoint))))
-    : 0;
+  const picked = ui.multi.ids.length;
   return `<div class="multi-box">
-    <p class="sub">${esc(t(picked.size === 1 ? "{count} student selected." : "{count} students selected.", { count: picked.size }))}</p>
-    <div class="kind-row">
-      ${["observation", "conversation"].map((id) => KINDS.find((kind) => kind.id === id)).map((kind) => `<button type="button" class="kind-btn ${kind.id === "observation" ? "observation" : ""}" data-action="multi-kind" data-kind="${kind.id}" aria-pressed="${ui.multi.kind === kind.id}">${esc(t(kind.label))}</button>`).join("")}
-    </div>
-    <div class="level-row">${levelButtons}<button type="button" class="level-btn below-btn" data-action="multi-level" data-level="0" aria-pressed="${ui.multi.level === "0"}">${esc(t("< Level 1"))}</button></div>
-    ${percentSlider({ id: "multi-percent", min: chosen ? chosen.min : 0, max: chosen ? chosen.max : 100, value: chosen ? percent : 0, disabled: !chosen, readoutId: "multi-percent-readout", readout: chosen ? `${percent}%` : "" })}
+    <p class="sub">${esc(t(picked === 1 ? "{count} student selected." : "{count} students selected.", { count: picked }))}</p>
     <button type="button" class="primary full-button" data-action="multi-review">${esc(t("Submit Entries"))}</button>
   </div>`;
 }
@@ -3684,20 +3652,32 @@ function closeQuickEntry() {
   if (modalEl.open) modalEl.close();
 }
 
-function openQuickEntry(course, student) {
-  if (!course || !student) return;
+function openLevelWindow(course, students) {
+  const list = (students || []).filter(Boolean);
+  if (!course || !list.length) return;
   readClassSession(course);
-  ui.quickEntry = { courseId: course.id, studentId: student.id, paused: false };
-  ui.capture = newCaptureState(course, student.id);
+  ui.quickEntry = {
+    courseId: course.id,
+    studentId: list[0].id,
+    studentIds: list.map((student) => student.id),
+    paused: false,
+  };
+  ui.capture = newCaptureState(course, list[0].id);
   paintQuickEntry();
+}
+
+function openQuickEntry(course, student) {
+  openLevelWindow(course, student ? [student] : []);
 }
 
 function paintQuickEntry() {
   const quick = ui.quickEntry;
   if (!quick || quick.paused || !ui.capture) return;
   const course = courseById(quick.courseId);
-  const student = course ? studentById(course, quick.studentId) : null;
-  if (!course || !student) return;
+  const students = (quick.studentIds?.length ? quick.studentIds : [quick.studentId])
+    .map((id) => studentById(course, id))
+    .filter(Boolean);
+  if (!course || !students.length) return;
   const capture = ui.capture;
   const expectationOk = expectationReady(course, capture);
   const ready = capture.touched && expectationOk;
@@ -3711,8 +3691,17 @@ function paintQuickEntry() {
     .join("");
   modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
   modalEl.classList.add("quick-entry");
+  const evidenceButtons = ["observation", "conversation"].map((id) => {
+    const kind = KINDS.find((item) => item.id === id);
+    return `<button type="button" class="kind-btn ${id === "observation" ? "observation" : ""}" data-action="pick-kind" data-kind="${id}" aria-pressed="${capture.kind === id ? "true" : "false"}">${esc(t(kind.label))}</button>`;
+  }).join("");
+  const heading = students.length > 1
+    ? `<div class="level-students"><p>${esc(t("Students for this entry"))}</p><ul>${students.map((student) => `<li>${esc(studentName(student))}</li>`).join("")}</ul></div>`
+    : `<h2>${esc(studentName(students[0]))}</h2>`;
   modalEl.innerHTML = `<form class="capture quick-capture">
-    <h2>${esc(studentName(student))}</h2>
+    ${students.length > 1 ? heading : ""}
+    <div class="kind-row" role="group" aria-label="${esc(t("Observation"))} / ${esc(t("Conversation"))}">${evidenceButtons}</div>
+    ${students.length > 1 ? "" : heading}
     <div class="evidence-actions">
       <button type="button" class="primary" data-action="add-note">${esc(t("Add Note"))}</button>
       <button type="button" class="primary" data-action="add-photo">${esc(t("Add Photo"))}</button>
@@ -3733,10 +3722,15 @@ function paintQuickEntry() {
 }
 
 function entrySaveLabel(course, capture) {
+  const many = ui.quickEntry?.studentIds?.length > 1 ? ui.quickEntry.studentIds.length : 0;
   const student = course && capture ? studentById(course, capture.studentId) : null;
   const name = student ? studentName(student) : "";
-  const forName = name ? ` for ${name}` : "";
   const expectationOk = Boolean(course && capture && expectationReady(course, capture));
+  if (many) {
+    if (capture?.touched && expectationOk) return t("Save Entry for {count} students", { count: many });
+    if (expectationOk) return t("Choose Level To Save Entry");
+    return t("No Expectation Selected");
+  }
   if (capture?.touched && expectationOk) return name ? t("Save Entry for {name}", { name }) : t("Save Entry");
   if (expectationOk) return name ? t("Choose Level To Save Entry for {name}", { name }) : t("Choose Level To Save Entry");
   return t("No Expectation Selected");
@@ -4913,13 +4907,18 @@ function saveCapture(course) {
     return;
   }
   const { behaviourEntry, expectationId, payload } = prepared;
+  const studentIds = !capture.entryId && ui.quickEntry?.studentIds?.length ? ui.quickEntry.studentIds : [capture.studentId];
   if (capture.entryId) {
     const existing = course.entries.find((item) => item.id === capture.entryId);
     if (existing) Object.assign(existing, payload);
   } else {
-    course.entries.push({ id: uid("ev"), createdAt: new Date().toISOString(), ...payload });
+    const createdAt = new Date().toISOString();
+    for (const studentId of studentIds) {
+      course.entries.push({ id: uid("ev"), createdAt, ...payload, studentId });
+    }
   }
   rememberEntryChoice(course, payload, behaviourEntry, expectationId);
+  if (studentIds.length > 1 && ui.multi) ui.multi.ids = [];
   const fromQuick = Boolean(ui.quickEntry);
   ui.quickEntry = null;
   ui.capture = null;
@@ -4928,7 +4927,10 @@ function saveCapture(course) {
     if (modalEl.open) modalEl.close();
   }
   persist();
-  showToast(t("{kind} saved · {level}", { kind: t(behaviourEntry ? "Behaviour" : kindById(payload.kind).label), level: t(levelById(payload.level).name) }));
+  const savedLevel = t(levelById(payload.level).name);
+  showToast(studentIds.length > 1
+    ? t("{count} entries saved · {level}", { count: studentIds.length, level: savedLevel })
+    : t("{kind} saved · {level}", { kind: t(behaviourEntry ? "Behaviour" : kindById(payload.kind).label), level: savedLevel }));
   warnIfGoogleMissing();
   const backToStudent = parseRoute().returnTo === "student";
   if (!capture.entryId && !backToStudent) scrollTilesToTop = true;
@@ -5674,8 +5676,6 @@ async function onClick(event) {
       return;
     }
     ui.expectKind[course.id] = picked.kind;
-    ui.evidenceKind[course.id] = picked.evidence === "conversation" ? "conversation" : "observation";
-    ui.stick.kind = ui.evidenceKind[course.id];
     ui.focus[course.id] = picked.kind === "curriculum" ? picked.id : "";
     ui.skillFocus[course.id] = picked.kind === "skill" ? picked.id : "";
     ui.behaviourFocus[course.id] = picked.kind === "behaviour" ? picked.id : "";
@@ -5760,7 +5760,12 @@ async function onClick(event) {
     return;
   }
   if (action === "multi-review" && ui.multi && course) {
-    await saveMultipleEntries(course);
+    const students = seatedStudents(course).filter((student) => ui.multi.ids.includes(student.id));
+    if (!students.length) {
+      showToast("Choose at least one student.");
+      return;
+    }
+    openLevelWindow(course, students);
     return;
   }
   if (action === "reload-expectations" && course) {
@@ -5933,7 +5938,10 @@ async function onClick(event) {
     return;
   }
   if (action === "pick-kind" && ui.capture) {
-    ui.capture.kind = target.dataset.kind;
+    const kind = target.dataset.kind === "conversation" ? "conversation" : "observation";
+    ui.capture.kind = kind;
+    ui.stick.kind = kind;
+    if (course) ui.evidenceKind[course.id] = kind;
     render();
     return;
   }

@@ -234,6 +234,7 @@ const FR = {
   "Note": "Note",
   "Save Entry": "Enregistrer l'entrée",
   "Save Entry for {name}": "Enregistrer l'entrée pour {name}",
+  "Save Entry for {count} students": "Enregistrer l'entrée pour {count} élèves",
   "Choose Level To Save Entry": "Choisissez un niveau pour enregistrer",
   "Choose Level To Save Entry for {name}": "Choisissez un niveau pour enregistrer pour {name}",
   "No Expectation Selected": "Aucune attente choisie",
