@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=23";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, listCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=25";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=26";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=19";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=34";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=29";
+} from "./model.js?v=35";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=30";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -5025,19 +5025,34 @@ function downloadClassFiles() {
   return files.map((item) => item.name);
 }
 
-async function readClassesFromFolder(token, folderId) {
-  const files = await listCsvFiles(token, folderId);
-  const courses = [];
+async function coursesFromCsvFiles(token, files) {
+  const byId = new Map();
   for (const file of files) {
     const text = await downloadDriveFile(token, file.id);
     try {
       const parsed = stateFromCsv(text);
-      if (Array.isArray(parsed.courses)) courses.push(...parsed.courses);
+      if (!Array.isArray(parsed.courses) || !parsed.courses.length) continue;
+      await keepClassFile(token, file);
+      for (const course of parsed.courses) {
+        const previous = byId.get(course.id);
+        if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
+      }
     } catch {
-      /* A CSV in the folder that is not a class file stays untouched. */
+      /* A CSV that is not a class file stays untouched. */
     }
   }
-  return courses;
+  return [...byId.values()];
+}
+
+async function readClassesFromFolder(token, folderId) {
+  return coursesFromCsvFiles(token, await listCsvFiles(token, folderId));
+}
+
+async function recoverClassFiles(token, folderId) {
+  const choose = await confirmAction(t("Gather cannot open the class CSV files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
+  if (!choose) return [];
+  const files = await pickClassCsvFiles(token, folderId, t("Choose Files"));
+  return coursesFromCsvFiles(token, files);
 }
 
 function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = null } = {}) {
@@ -5390,7 +5405,10 @@ async function drivePull({ stay = false } = {}) {
       setSyncStatus(before);
       return;
     }
-    const remote = await readClassesFromFolder(saved.token, folder.id);
+    let remote = await readClassesFromFolder(saved.token, folder.id);
+    if (!remote.length && (hasKnownClassFiles() || localStorage.getItem("class-record-google-synced-at"))) {
+      remote = await recoverClassFiles(saved.token, folder.id);
+    }
     const extras = coursesOnlyInFolder(db.courses, remote);
     let includeNew = true;
     let newCourses = null;

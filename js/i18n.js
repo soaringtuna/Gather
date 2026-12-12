@@ -449,6 +449,8 @@ const FR = {
   "Sync cancelled.": "Synchronisation annulée.",
   "Backup imported.": "Copie importée.",
   "That file is not a Gather CSV.": "Ce fichier n'est pas un CSV de Gather.",
+  "Gather cannot open the class CSV files from this Google account yet. Choose those files so they can be loaded again.": "Gather ne peut pas encore ouvrir les fichiers CSV de classe de ce compte Google. Choisissez ces fichiers pour qu'ils puissent être chargés de nouveau.",
+  "Choose Files": "Choisir les fichiers",
   "Browser record erased.": "Données du navigateur effacées.",
   "That photo could not be added.": "Cette photo n'a pas pu être ajoutée.",
   "No voice note was recorded.": "Aucune note vocale n'a été enregistrée.",
