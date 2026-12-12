@@ -3050,7 +3050,7 @@ function chooseReturnEstimate(name, elapsedMs) {
   const adjusted = `<button class="primary" value="custom" type="submit">${esc(t("Use adjusted time."))}</button>`;
   const timed = `<button class="primary return-timed" value="timed" type="submit"><strong>${esc(timedLabel)}</strong><span>${esc(t("Use timed value."))}</span></button>`;
   modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. The timer has stopped. Use that time, or adjust it.", { name }))}</p><menu class="stack-menu">${slider}${adjusted}${timed}<button class="ghost" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Adjust the return time?"))}</h2><p>${esc(t("{name} is back. The timer has stopped. Use that time, or adjust it.", { name }))}</p><menu class="stack-menu">${slider}${adjusted}${timed}<button class="danger" value="drop" type="submit">${esc(t("Cancel This Entry"))}</button></menu></form>`;
   const minutes = modalEl.querySelector("#return-minutes");
   const readout = modalEl.querySelector("#return-minutes-now");
   let pickedMinutes = preset;
