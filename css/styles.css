@@ -295,8 +295,8 @@ h2 { font-size: 1.05rem; }
 .setup-tab[data-tab="skills"],
 .setup-panel[data-fold="expectations"],
 .setup-panel[data-fold="skills"] { background: #0f7a4b; color: white; }
-.setup-tab[data-tab="behaviour"] { background: #5b21b6; color: white; }
-.setup-panel[data-fold="behaviour"] { background: #7c3aed; color: white; }
+.setup-tab[data-tab="behaviour"] { background: #121417; color: white; }
+.setup-panel[data-fold="behaviour"] { background: white; color: #121417; }
 .setup-tab[data-tab="settings"],
 .setup-panel[data-fold="settings"] { background: #d5dae0; color: #121417; }
 .setup-panel[data-fold="settings"] p,
@@ -305,6 +305,9 @@ h2 { font-size: 1.05rem; }
 .setup-panel p,
 .setup-panel .sub,
 .setup-panel label { color: white; }
+.setup-panel[data-fold="behaviour"] p,
+.setup-panel[data-fold="behaviour"] .sub,
+.setup-panel[data-fold="behaviour"] label { color: #121417; }
 .setup-panel input,
 .setup-panel select,
 .setup-panel textarea { color: var(--ink); }
