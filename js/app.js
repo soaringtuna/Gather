@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=35";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=30";
+} from "./model.js?v=36";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=31";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -140,12 +140,12 @@ const GUIDE_STEPS = [
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "In Setup, open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Choose a Drive folder", body: "After you are signed in, Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
-  { title: "Make the first entry", body: "Open Collect and stay on Single. Choose an expectation, tap a student tile, choose a level, and press Save Entry. Multiple is for the same entry across several students.", page: "class", target: ".floor" },
-  { title: "Set a collection goal", body: "On the Collect page, stay on Single and use Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Connect a Google account", body: "In Setup, open Settings, then open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Choose a Drive folder", body: "After you are signed in, open Settings and Google Drive Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
+  { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
+  { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the CSV files", body: "In Setup, open Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", fold: "backup", target: "#backup-panel" },
+  { title: "Back up the CSV files", body: "In Setup, open Settings, then open Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", fold: "backup", target: "#backup-panel" },
 ];
 
 function guideHidden() {
@@ -1680,6 +1680,7 @@ function setupTabIcon(id) {
 function activeSetupTab() {
   const opened = SETUP_TABS.find(([id]) => ui.setupOpen[id]);
   if (opened) return opened[0];
+  if (ui.setupOpen.google || ui.setupOpen.backup) return "settings";
   return SETUP_TABS.some(([id]) => id === ui.setupTab) ? ui.setupTab : "course";
 }
 
@@ -3358,15 +3359,17 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
         ${pickButtons}
       </div>`;
   const levelSubmit = picking ? `<button type="button" class="primary full-button" data-action="multi-review">${esc(t("Submit Entries"))}</button>` : "";
+  const sortControl = picking ? "" : `<label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>`;
+  const listed = picking ? seatedStudents(course) : listViewStudents(course);
+  const listTools = sortControl || pickButtons ? `<div class="row seats-row">${sortControl}${pickButtons}</div>` : "";
   const listBody = hall
     ? hallList(course, weekStart)
-    : `<div class="row seats-row"><label class="check fewest-sort"><input id="sort-fewest" type="checkbox" ${ui.sortFewest ? "checked" : ""} /> ${esc(t("Sort List Fewest Entries First"))}</label>${pickButtons}</div>
+    : `${listTools}
           ${picking
-            ? `<div class="multi-checks" role="group" aria-label="${esc(t("Students for this entry"))}">${listViewStudents(course).map((student) => {
+            ? `<div class="multi-checks" role="group" aria-label="${esc(t("Students for this entry"))}">${listed.map((student) => {
                 const name = studentName(student);
-                const label = ui.sortFewest ? `${name} · ${studentEntryCount(course, student.id)}` : name;
                 const chosen = picked.has(student.id);
-                return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(label)}</label>`;
+                return `<label class="check multi-check"><input type="checkbox" data-action="toggle-multi-student" data-student="${esc(student.id)}" ${chosen ? "checked" : ""} /> ${esc(name)}</label>`;
               }).join("")}</div>`
             : `<label class="field">${esc(t("Student"))}<select id="student-list-pick"><option value="">${esc(t("Choose A Student"))}</option>${studentOptions}</select></label>`}`;
   return `<section class="panel seat-plan${hall ? " is-hall" : ""}${course.seatLocked ? " is-locked" : ""}${picking ? " is-multi" : ""}">
@@ -3392,7 +3395,7 @@ function renderClass(course) {
   if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
   const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
   const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
-  const details = `<section class="panel entry-panel">
+  const details = `<section class="panel entry-panel${mode === "multi" ? " is-multi" : ""}">
       <h2>${esc(t("NEW ENTRY DETAILS"))}</h2>
       ${course.students.length ? entryDetailsFields(course) : addStudents}
     </section>`;
@@ -3407,7 +3410,7 @@ function renderClass(course) {
       </div>
       <p class="week-note">${esc(target ? t(target === 1 ? "Each tile turns yellow until the student has {count} observation this week, then green." : "Each tile turns yellow until the student has {count} observations this week, then green.", { count: target }) : t("Choose your goal for number of entries per student for the week."))}</p>
     </section>`;
-  const body = mode === "multi" ? `${seatPlan}${details}` : `${seatPlan}${details}${goals}`;
+  const body = `${seatPlan}${details}${goals}`;
   return `<div class="stack class-page">
     ${sampleBanner(course)}
     <div class="entry-switch">
@@ -4777,15 +4780,15 @@ function renderSetup(course) {
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
       <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `<label class="field">${esc(t("Language"))}
+  const settingsPanel = setupPanel("settings", active, `    <label class="field">${esc(t("Language"))}
       <select id="app-language" aria-label="${esc(t("Language"))}">
         <option value="en" ${getLang() === "en" ? "selected" : ""}>English</option>
         <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
       </select>
     </label>
-    <p class="sub">${esc(t("Choose English or French. French uses Canadian French for the app."))}</p>
-    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show the welcome tutorial"))}</label>
-    <p class="sub">${esc(t("Turn this on to see the tutorial again after it has been hidden."))}</p>`);
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
+    ${googlePanel()}
+    ${backupPanel()}`);
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
@@ -4802,8 +4805,6 @@ function renderSetup(course) {
         <a class="primary setup-add noprint" href="#/new">${esc(t("Create a New Class"))}</a>
       </div>
     </section>
-    ${googlePanel()}
-    ${backupPanel()}
   </div>`;
 }
 

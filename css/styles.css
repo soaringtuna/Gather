@@ -295,10 +295,13 @@ h2 { font-size: 1.05rem; }
 .setup-tab[data-tab="skills"],
 .setup-panel[data-fold="expectations"],
 .setup-panel[data-fold="skills"] { background: #0f7a4b; color: white; }
-.setup-tab[data-tab="behaviour"],
-.setup-panel[data-fold="behaviour"] { background: #5b21b6; color: white; }
+.setup-tab[data-tab="behaviour"] { background: #5b21b6; color: white; }
+.setup-panel[data-fold="behaviour"] { background: #7c3aed; color: white; }
 .setup-tab[data-tab="settings"],
-.setup-panel[data-fold="settings"] { background: #5c6570; color: white; }
+.setup-panel[data-fold="settings"] { background: #d5dae0; color: #121417; }
+.setup-panel[data-fold="settings"] p,
+.setup-panel[data-fold="settings"] label,
+.setup-panel[data-fold="settings"] .check { color: #121417; }
 .setup-panel p,
 .setup-panel .sub,
 .setup-panel label { color: white; }
@@ -1005,7 +1008,7 @@ button.tool-stage { width: 100%; border: 0; }
 .seats-row input { width: 3.4rem; }
 .seats-row input[type="date"] { width: 11rem; }
 .seats-row select { width: 5.5rem; }
-.week-plan { display: flex; flex-direction: column; gap: 12px; background: #213faf; color: white; }
+.week-plan { display: flex; flex-direction: column; gap: 12px; background: #6b7280; color: white; }
 .week-plan h2,
 .week-plan label,
 .week-plan output { color: white; }
