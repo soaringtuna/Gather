@@ -136,7 +136,7 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", target: ".setup-add" },
+  { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
@@ -4764,7 +4764,11 @@ function renderSetup(course) {
       <div class="span-2">
         <button class="primary full-button" type="submit">${esc(t("Save Course Details"))}</button>
       </div>
-    </form>`);
+    </form>
+    <div class="class-actions">
+      <button type="button" class="danger" data-action="delete-course">${esc(t("Delete {name}", { name: course.code || course.name }))}</button>
+      <a class="primary setup-add noprint" href="#/new">${esc(t("Create a New Class"))}</a>
+    </div>`);
   const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
       <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Students"))}</button>
       <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Students."))}</p>`);
@@ -4799,12 +4803,6 @@ function renderSetup(course) {
       ${behaviourPanel}
       ${settingsPanel}
     </div>
-    <section class="card stack">
-      <div class="class-actions">
-        <button type="button" class="danger" data-action="delete-course">${esc(t("Delete {name}", { name: course.code || course.name }))}</button>
-        <a class="primary setup-add noprint" href="#/new">${esc(t("Create a New Class"))}</a>
-      </div>
-    </section>
   </div>`;
 }
 
