@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=23";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=26";
+import { beginAppSignIn, beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=27";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=19";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=36";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=31";
+} from "./model.js?v=38";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=33";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -140,7 +140,7 @@ const GUIDE_STEPS = [
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "In Setup, open Settings, then open Google Drive Setup. Press Sign In and use the Google account that should hold these class files.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Connect a Google account", body: "Sign in with Google when Gather opens. Gather looks for a folder named Gather. That same account and folder are shown in Setup, under Settings, in Google Drive Setup.", page: "setup", fold: "google", target: "#google-account-email" },
   { title: "Choose a Drive folder", body: "After you are signed in, open Settings and Google Drive Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
@@ -1337,6 +1337,7 @@ function parseRoute() {
   const path = queryAt === -1 ? hash : hash.slice(0, queryAt);
   const params = new URLSearchParams(queryAt === -1 ? "" : hash.slice(queryAt + 1));
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "signin") return { name: "signin" };
   if (parts[0] === "new") return { name: "new" };
   if (["class", "roster", "setup", "tools", "hall"].includes(parts[0]) && parts.length === 1) return { name: parts[0] };
   if (parts[0] === "c" && parts[1]) {
@@ -1362,8 +1363,21 @@ function place(hash) {
 
 let openOnSetup = false;
 
+function googleIdentityReady() {
+  return Boolean(googleAccountEmail() || storedGoogleToken()?.token);
+}
+
 function settleRoute() {
   let route = parseRoute();
+  if (!googleIdentityReady() && route.name !== "signin" && !googleAuthReturning()) {
+    place("#/signin");
+    return;
+  }
+  if (googleIdentityReady() && route.name === "signin") {
+    const next = courseById(db.lastCourseId) || db.courses[0];
+    place(next ? hrefFor(next.id, keptTab || "class") : "#/setup");
+    route = parseRoute();
+  }
   const hash = location.hash || "";
   const bare = !hash || hash === "#" || hash === "#/";
   if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) ensureStarterCourse();
@@ -1537,7 +1551,8 @@ function paint(route, course) {
     return;
   }
   let body = "";
-  if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
+  if (route.name === "signin") body = renderSignIn();
+  else if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
   else if (!course && route.name === "setup") body = renderEmptySetup();
   else if (route.name === "home") body = renderHome();
   else if (route.name === "new") body = renderNewCourse();
@@ -1801,8 +1816,9 @@ function classSwitcher(course) {
 
 function shell(route, course, body) {
   const capturing = route.name === "capture";
+  const signingIn = route.name === "signin";
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
-  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
+  const tabs = !capturing && !signingIn && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
   const heading = course ? "" : route.name === "new" ? t("New Class") : route.name === "home" ? t("Classes") : "";
   const lede = course
     ? ""
@@ -1813,7 +1829,7 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
+  const header = signingIn ? "" : `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
   const screen = {
     tools: "is-tools",
     new: "is-new",
@@ -1823,6 +1839,7 @@ function shell(route, course, body) {
     setup: "is-setup",
     home: "is-setup",
     capture: "is-capture",
+    signin: "is-sign-in",
   }[route.name] || "";
   return `<div class="shell ${capturing ? "is-capture" : ""} ${screen}">
     ${brandBanner()}
@@ -1872,6 +1889,14 @@ function pageSwitch(course, route) {
 function renderNoClass(page) {
   const title = page === "roster" ? t("Evidence") : page === "hall" ? t("In / Out") : t("Collect");
   return `<section class="card stack"><h1>${esc(title)}</h1><p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="#/setup">${esc(t("Setup"))}</a></section>`;
+}
+
+function renderSignIn() {
+  return `<section class="card sign-in">
+    <h1>${esc(t("Welcome to Gather!"))}</h1>
+    <p>${esc(t("Gather is an efficient classroom management tool designed for real teachers managing real classrooms! Login using your Google account to allow Gather to store your classroom data in your Drive."))}</p>
+    <button type="button" class="primary drive-mark full-button" data-action="app-sign-in">${driveIcon()} <span>${esc(t("Sign in with Google"))}</span></button>
+  </section>`;
 }
 
 function renderEmptySetup() {
@@ -4714,7 +4739,8 @@ function signInLabel() {
 function googlePanel() {
   const signedIn = googleSignedIn();
   const folderName = storedFolder()?.name || "";
-  return setupFold("google", `<span class="google-setup-title">${driveIcon()} ${esc(t("GOOGLE DRIVE SETUP"))}</span>`, `<div class="folder-row google-account-row">
+  const email = googleAccountEmail();
+  return setupFold("google", `<span class="google-setup-title">${driveIcon()} ${esc(t("GOOGLE DRIVE SETUP"))}</span>`, `<p class="google-account" id="google-account-email">${esc(email || t("Not signed in"))}</p><div class="folder-row google-account-row">
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
@@ -5321,6 +5347,8 @@ function offerGatherFolder() {
 function refreshGoogleFields() {
   const signIn = document.getElementById("google-sign-in-label");
   const signedIn = googleSignedIn();
+  const account = document.getElementById("google-account-email");
+  if (account) account.textContent = googleAccountEmail() || t("Not signed in");
   showFolderChoice(storedFolder()?.name || "");
   if (signIn) {
     signIn.textContent = signInLabel();
@@ -5511,6 +5539,12 @@ async function onClick(event) {
     if (pass) await confirmDeleteHallPass(course, pass);
     return;
   }
+  if (action === "app-sign-in") {
+    beginAppSignIn().catch((error) => {
+      showToast(error.message || "Google sign-in did not finish.");
+    });
+    return;
+  }
   if (action === "google-sign-in") {
     if (googleSignedIn()) return;
     rememberScroll();
@@ -5534,9 +5568,9 @@ async function onClick(event) {
     return;
   }
   if (action === "google-sign-out") {
-    const y = window.scrollY;
     logOutGoogle();
-    requestAnimationFrame(() => window.scrollTo(0, y));
+    place("#/signin");
+    render();
     return;
   }
   if (action === "import") return importEl.click();
@@ -7265,7 +7299,7 @@ function start() {
   const returningFromGoogle = googleAuthReturning();
   if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
-  if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
+  if (!guideHidden() && !returningFromGoogle && parseRoute().name !== "signin") requestAnimationFrame(() => showGuide(0));
   else guideSettled = true;
   resumeGoogle();
 }
