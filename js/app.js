@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=30";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=32";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=54";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=49";
+} from "./model.js?v=56";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=51";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -5092,8 +5092,29 @@ function downloadClassFiles() {
   return files.map((item) => item.name);
 }
 
-async function coursesFromCsvFiles(token, files) {
+function isCopiedFileName(name) {
+  return /^(copy of|copie de)\s+/i.test(String(name || "").trim());
+}
+
+function asImportableCourse(course, fileName, usedIds) {
+  const copied = isCopiedFileName(fileName);
+  if (!copied && !usedIds.has(course.id)) {
+    usedIds.add(course.id);
+    return course;
+  }
+  const next = JSON.parse(JSON.stringify(course));
+  next.id = uid("course");
+  next.importFileName = fileName || "";
+  const label = String(fileName || "").replace(/\.csv$/i, "").trim();
+  if (label) next.name = label;
+  usedIds.add(next.id);
+  return next;
+}
+
+async function coursesFromCsvFiles(token, files, { keepCopies = false } = {}) {
   const byId = new Map();
+  const copies = [];
+  const usedIds = new Set();
   for (const file of files) {
     const text = await downloadDriveFile(token, file.id);
     try {
@@ -5101,14 +5122,17 @@ async function coursesFromCsvFiles(token, files) {
       if (!Array.isArray(parsed.courses) || !parsed.courses.length) continue;
       await keepClassFile(token, file);
       for (const course of parsed.courses) {
-        const previous = byId.get(course.id);
-        if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
+        if (keepCopies) copies.push(asImportableCourse(course, file.name, usedIds));
+        else {
+          const previous = byId.get(course.id);
+          if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
+        }
       }
     } catch {
       /* A CSV that is not a class file stays untouched. */
     }
   }
-  return [...byId.values()];
+  return keepCopies ? copies : [...byId.values()];
 }
 
 async function readClassesFromFolder(token, folderId) {
@@ -5125,9 +5149,7 @@ function mergeImportedCourses(current, incoming) {
 }
 
 function askCopiedCsvChoice(folderName, foundCount) {
-  const lead = foundCount
-    ? t("Gather can open {count} class files it created in {folder}. Choose copied CSV files to include those as well.", { count: foundCount, folder: folderName })
-    : t("Copied class CSV files in {folder} have to be chosen so Gather can open them.", { folder: folderName });
+  const lead = t("Choose any CSV files in {folder}. A file you select can be imported, including a copy.", { folder: folderName });
   const continueButton = foundCount ? `<button class="primary" value="continue" type="submit">${esc(t("Continue"))}</button>` : "";
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Import Classes"))}</h2><p>${esc(lead)}</p><menu class="stack-menu">
     <button class="primary" value="choose" type="submit">${esc(t("Choose Files"))}</button>
@@ -5200,7 +5222,8 @@ function savedClassMessage(names, folderName) {
 function folderClassLabel(course) {
   const code = course.code || course.name || "Class";
   const period = course.period ? `Period ${course.period}` : "No Period";
-  return `${code} · ${period}`;
+  const file = course.importFileName ? ` · ${course.importFileName}` : "";
+  return `${code} · ${period}${file}`;
 }
 
 function askImportFolderClasses(courses) {
@@ -5296,13 +5319,13 @@ async function importClassesFromFolder() {
     let remote = await readClassesFromFolder(saved.token, folder.id);
     const copies = await askCopiedCsvChoice(folder.name, remote.length);
     if (copies === "choose") {
-      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose class CSV files"));
+      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose copied class CSV files"));
       if (!files.length && !remote.length) {
         showToast("Import cancelled.");
         setSyncStatus(before);
         return;
       }
-      const picked = await coursesFromCsvFiles(saved.token, files);
+      const picked = await coursesFromCsvFiles(saved.token, files, { keepCopies: true });
       if (files.length && !picked.length && !remote.length) {
         showToast("Those files are not Gather class CSV files.");
         setSyncStatus(before);
@@ -5776,10 +5799,11 @@ async function onClick(event) {
   if (action === "google-sign-in") {
     if (googleSignedIn()) return;
     rememberScroll();
-    const signedInCourse = course || courseById(db.lastCourseId) || db.courses[0];
-    place(signedInCourse ? hrefFor(signedInCourse.id, "setup") : "#/setup");
+    sessionStorage.setItem("class-record-setup-tab", "google");
+    ui.setupTab = "google";
     ui.setupOpen = { google: true };
     beginGoogleSignIn().catch((error) => {
+      sessionStorage.removeItem("class-record-setup-tab");
       sessionStorage.removeItem("class-record-scroll");
       showToast(error.message || "Google sign-in did not finish.");
     });
@@ -7486,7 +7510,17 @@ function restoreRememberedScroll() {
   requestAnimationFrame(() => window.scrollTo(0, y));
 }
 
+function restoreSetupTab() {
+  const tab = sessionStorage.getItem("class-record-setup-tab");
+  if (!SETUP_TABS.some(([id]) => id === tab)) return;
+  sessionStorage.removeItem("class-record-setup-tab");
+  ui.setupTab = tab;
+  ui.setupOpen = { [tab]: true };
+}
+
 function showGoogleSetupAfterSignIn() {
+  ui.setupTab = "google";
+  ui.setupOpen = { google: true };
   render();
   restoreRememberedScroll();
 }
@@ -7573,6 +7607,7 @@ function start() {
     tickHallWatch();
   });
   const returningFromGoogle = googleAuthReturning();
+  restoreSetupTab();
   render();
   if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
   else {

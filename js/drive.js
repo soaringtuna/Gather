@@ -670,9 +670,11 @@ export function pickClassCsvFiles(token, folderId = "", title = "Choose class CS
 }
 
 export async function downloadDriveFile(token, fileId) {
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) throw await driveFailure(response, "The class files could not be read.");
-  return response.text();
+  const headers = { Authorization: `Bearer ${token}` };
+  const media = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, { headers });
+  if (media.ok) return media.text();
+  const exported = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv`, { headers });
+  if (exported.ok) return exported.text();
+  if (!media.ok) throw await driveFailure(media, "The class files could not be read.");
+  throw await driveFailure(exported, "The class files could not be read.");
 }
