@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=28";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=29";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=49";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=44";
+} from "./model.js?v=51";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=46";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -5034,6 +5034,32 @@ function ensureMark(course, studentId) {
   return course.marks[studentId];
 }
 
+function csvNameFor(course) {
+  const used = new Set();
+  for (const item of db.courses || []) {
+    let name = classCsvName(item);
+    if (used.has(name)) name = name.replace(/\.csv$/, ` ${String(item.id || "").slice(-4)}.csv`);
+    used.add(name);
+    if (item.id === course.id) return name;
+  }
+  return classCsvName(course);
+}
+
+async function trashSyncedCsv(fileName) {
+  const token = storedGoogleToken();
+  const folder = storedFolder();
+  if (!token?.token || !canListDrive(token.scope) || !folder?.id) {
+    showToast("Sign in before the CSV file can be deleted from the sync folder.");
+    return;
+  }
+  try {
+    const removed = await trashClassCsv(token.token, folder.id, fileName);
+    showToast(removed ? "The CSV file was deleted from the sync folder." : "There is no CSV file for this class in the sync folder.");
+  } catch (error) {
+    showToast(error.message || "The CSV file could not be deleted from the sync folder.");
+  }
+}
+
 function classExports() {
   const used = new Set();
   return (db.courses || []).map((course) => {
@@ -6178,8 +6204,14 @@ async function onClick(event) {
     return;
   }
   if (action === "delete-course") {
-    const ok = await confirmAction(course.sample ? "Delete the sample class and all of its data?" : `Delete ${course.code || course.name} and its entries?`);
+    const name = course.code || course.name;
+    const fileName = csvNameFor(course);
+    const ok = await confirmDetails({
+      body: `<p>${esc(t("Delete {name}? The class and all of its data that is temporarily in the app will be deleted. The CSV file stays in the sync folder unless you check the box below.", { name }))}</p><label class="check"><input id="delete-drive-csv" type="checkbox" /> ${esc(t("Also delete the CSV file from the sync folder."))}</label>`,
+    });
+    const removeFile = document.getElementById("delete-drive-csv")?.checked;
     if (!ok) return;
+    if (removeFile) await trashSyncedCsv(fileName);
     db.courses = db.courses.filter((item) => item.id !== course.id);
     db.lastCourseId = db.courses[0]?.id || null;
     db.ready = true;

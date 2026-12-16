@@ -571,6 +571,22 @@ export async function uploadToFolder(token, folderId, name, csv) {
   await uploadCsv(token, folderId, name, csv);
 }
 
+export async function trashClassCsv(token, folderId, name) {
+  const file = await findCsvByName(token, folderId, name);
+  if (!file?.id) return false;
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ trashed: true }),
+  });
+  if (!response.ok) throw await driveFailure(response, "The CSV file could not be deleted from the sync folder.");
+  forgetCsvFile(file.id);
+  return true;
+}
+
 export async function listCsvFiles(token, folderId) {
   const parent = folderParent(folderId);
   const found = new Map();
