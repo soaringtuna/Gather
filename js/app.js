@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=45";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=40";
+} from "./model.js?v=46";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=41";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -149,17 +149,15 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Google Drive", body: "Gather works best with Google Drive. Press Sync Data to sign in. Gather looks for a folder named Gather.", page: "class", target: ".sync-icon" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "The Google Drive tab in Setup keeps the account you signed in with and the Gather folder.", page: "setup", fold: "google", target: "#google-account-email" },
-  { title: "Choose a Drive folder", body: "After you are signed in, open the Google Drive tab in Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the CSV files", body: "In Setup, open Settings, then open Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", fold: "backup", target: "#backup-panel" },
+  { title: "Back up the CSV files", body: "In Setup, open Settings. Turn on Remind me to email a CSV backup, and set how many days between reminders.", page: "setup", fold: "settings", target: "#backup-remind" },
 ];
 
 function guideHidden() {
@@ -734,18 +732,12 @@ async function autoDriveSync({ prompt = false } = {}) {
     const folder = storedFolder();
     if (!saved?.token || !canListDrive(saved.scope)) {
       if (announce) remindToSyncNewClass();
-      if (prompt) {
-        warnIfGoogleMissing();
-        scrollToGoogleSetup();
-      }
+      if (prompt) warnIfGoogleMissing();
       return;
     }
     if (!folder) {
       if (announce) remindToSyncNewClass();
-      if (prompt) {
-        showToast("Choose a Google Drive folder below.");
-        scrollToGoogleSetup();
-      }
+      if (prompt) offerGatherFolder();
       return;
     }
     generation = syncGeneration;
@@ -790,7 +782,7 @@ function alertAction(message) {
 
 function warnIfGoogleMissing() {
   if (googleAccountReady()) return;
-  alertAction("You are not signed into Google Drive. All data is only temporarily saved in the App. Before you exit Backup Class to CSV (Setup). Classes can be re-added using the Import Class from CSV File.");
+  alertAction("You are not signed into Google Drive. All data is only temporarily saved in the App. Press Sync Data to sign in.");
 }
 
 function canSyncDriveNow() {
@@ -800,21 +792,14 @@ function canSyncDriveNow() {
 
 function remindToSyncNewClass() {
   if (!googleAccountReady()) {
-    alertAction("This class is only on this device. Sign in on Setup, choose a Google folder, and press Sync Data.");
+    alertAction("This class is only on this device. Press Sync Data to sign in, then Gather can save a file in your Google folder.");
     return;
   }
   if (!storedFolder()) {
-    alertAction("This class is only on this device. Choose a Google folder on Setup, then press Sync Data.");
+    alertAction("This class is only on this device. Press Sync Data so Gather can use your Google folder.");
     return;
   }
   alertAction("This class is only on this device. Press Sync Data so a file is saved in your Google folder.");
-}
-
-function scrollToGoogleSetup() {
-  const panel = document.getElementById("google-panel");
-  if (!panel) return;
-  if (!panel.open) panel.open = true;
-  panel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function expectationDescription(detail) {
@@ -1564,13 +1549,12 @@ function paint(route, course) {
   }
   let body = "";
   if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
-  else if (!course && route.name === "setup") body = renderEmptySetup();
+  else if (route.name === "setup") body = renderSetup(course);
   else if (route.name === "home") body = renderHome();
   else if (route.name === "new") body = renderNewCourse();
   else if (route.name === "class") body = renderClass(course);
   else if (route.name === "hall") body = renderHall(course);
   else if (route.name === "roster") body = renderRoster(course);
-  else if (route.name === "setup") body = renderSetup(course);
   else if (route.name === "tools") body = renderTools(course);
   else if (route.name === "capture") {
     const student = studentById(course, route.studentId);
@@ -1681,7 +1665,6 @@ function scrollOpenedPanel(panel) {
 }
 
 const SETUP_TABS = [
-  ["google", "Google Drive"],
   ["course", "Course Details"],
   ["students", "Students"],
   ["expectations", "Curriculum"],
@@ -1900,14 +1883,6 @@ function pageSwitch(course, route) {
 function renderNoClass(page) {
   const title = page === "roster" ? t("Evidence") : page === "hall" ? t("In / Out") : t("Collect");
   return `<section class="card stack"><h1>${esc(title)}</h1><p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="#/setup">${esc(t("Setup"))}</a></section>`;
-}
-
-function renderEmptySetup() {
-  return `<div class="stack">
-    <section class="card stack"><p>${esc(t("Create a class to get started."))}</p><a class="primary setup-add" href="#/new">${esc(t("Create a New Class"))}</a></section>
-    ${googlePanel()}
-    ${backupPanel()}
-  </div>`;
 }
 
 const WORD_LISTS = {
@@ -4821,13 +4796,15 @@ function setupPanel(id, active, body) {
 }
 
 function renderSetup(course) {
-  const listedStudents = sortedStudents(course);
-  const draft = ui.studentDraft[course.id];
-  if (draft == null) ui.studentLineIds[course.id] = listedStudents.map((student) => student.id);
-  const studentLines = draft != null ? draft : listedStudents.map((student) => studentName(student)).join("\n");
-  const codeGrade = findOntarioCourse(course.code)?.grade ?? course.grade;
-  const behaviourLines = (course.behaviourExpectations || []).map((item) => t(item.label)).join("\n");
-  const skillLines = (course.learningSkills || []).map((item) => t(item.label)).join("\n");
+  const listedStudents = course ? sortedStudents(course) : [];
+  const draft = course ? ui.studentDraft[course.id] : null;
+  if (course && draft == null) ui.studentLineIds[course.id] = listedStudents.map((student) => student.id);
+  const studentLines = !course ? "" : draft != null ? draft : listedStudents.map((student) => studentName(student)).join("\n");
+  const catalogueDraft = findOntarioCourse(ui.draftCode);
+  const codeGrade = course ? (findOntarioCourse(course.code)?.grade ?? course.grade) : (catalogueDraft?.grade ?? 10);
+  const behaviourLines = course ? (course.behaviourExpectations || []).map((item) => t(item.label)).join("\n") : "";
+  const skillLines = course ? (course.learningSkills || []).map((item) => t(item.label)).join("\n") : "";
+  const expectationLines = course ? loadedExpectations(course).map((item) => t(item.label)).join("\n") : "";
   const active = activeSetupTab();
   ui.setupTab = active;
   const tabs = SETUP_TABS.map(([id, label]) => {
@@ -4836,7 +4813,7 @@ function renderSetup(course) {
     const labelHtml = id === "google" ? "" : `<span class="setup-tab-label">${visible}</span>`;
     return `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" aria-label="${esc(name)}" data-action="setup-tab" data-tab="${id}">${setupTabIcon(id)}${labelHtml}</button>`;
   }).join("");
-  const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
+  const coursePanel = course ? setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
       <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" value="${esc(course.name)}" required /></label>
       <div class="class-meta span-2">
@@ -4851,24 +4828,34 @@ function renderSetup(course) {
     <div class="class-actions">
       <button type="button" class="danger" data-action="delete-course">${esc(t("Delete {name}", { name: course.code || course.name }))}</button>
       <a class="primary setup-add noprint" href="#/new">${esc(t("Create a New Class"))}</a>
-    </div>`);
-  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, sortedStudents(course).length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
+    </div>`) : setupPanel("course", active, `<form class="form-grid" data-action="create-course">
+      ${courseCodeFields(ui.draftCode)}
+      <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" required value="${esc(catalogueDraft?.title || "")}" placeholder="${esc(t("English"))}" /></label>
+      <div class="class-meta span-2">
+        <label class="field">${esc(t("Grade"))}<select name="grade">${gradeOptions(catalogueDraft?.grade ?? 10)}</select></label>
+        <label class="field">${esc(t("Semester"))}<input name="semester" type="text" value="Semester 1, 2026–27" /></label>
+        ${periodField("")}
+      </div>
+      <div class="span-2">
+        <button class="primary full-button" type="submit">${esc(t("Create Class"))}</button>
+      </div>
+    </form>`);
+  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, listedStudents.length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
       <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Students"))}</button>
       <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Students."))}</p>`);
   const expectationPanel = setupPanel("expectations", active, `<p>${esc(t("Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only."))}</p>
       <button type="button" class="primary full-button" data-action="reload-expectations">${esc(t("Load Expectations From Curriculum"))}</button>
-      <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, loadedExpectations(course).length + 1)}" spellcheck="false">${esc(loadedExpectations(course).map((item) => t(item.label)).join("\n"))}</textarea>
+      <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, expectationLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(expectationLines)}</textarea>
       <button type="button" class="primary save" data-action="save-expectation-list">${esc(t("Save Expectation List"))}</button>`);
   const skillPanel = setupPanel("skills", active, `<p>${esc(t("Add learning skills by adding them to the list below, or press Load Learning Skills. One skill per line only."))}</p>
       <button type="button" class="primary full-button" data-action="load-learning-skills">${esc(t("Load Learning Skills"))}</button>
-      <textarea id="skill-list" aria-label="${esc(t("Learning Skills, One Per Line"))}" rows="${Math.max(8, (course.learningSkills || []).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
+      <textarea id="skill-list" aria-label="${esc(t("Learning Skills, One Per Line"))}" rows="${Math.max(8, skillLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
       <button type="button" class="primary save" data-action="save-skill-list">${esc(t("Save Learning Skills"))}</button>`);
   const behaviourPanel = setupPanel("behaviour", active, `<p>${esc(t("Add behaviour expectations by adding them to the list below, or press Load Suggested Behaviour Expectations. One expectation per line only."))}</p>
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
-      <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
+      <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `${backupPanel()}
-    <div class="backup-remind">
+  const settingsPanel = setupPanel("settings", active, `<div class="backup-remind">
       <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
       <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
     </div>
@@ -4882,7 +4869,6 @@ function renderSetup(course) {
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
-      ${setupPanel("google", active, googleSetupBody())}
       ${coursePanel}
       ${studentPanel}
       ${expectationPanel}
@@ -5507,29 +5493,22 @@ function logOutGoogle() {
 }
 
 function openGoogleSetup() {
-  ui.setupOpen = { google: true };
-  scrollSetupFold = "google";
-  const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
-  const hash = course ? hrefFor(course.id, "setup") : "#/setup";
-  if ((location.hash || "#/").split("?")[0] !== hash) location.hash = hash;
-  else render();
+  beginGoogleSignIn().catch((error) => {
+    showToast(error.message || "Google sign-in did not finish.");
+  });
 }
 
 async function drivePull({ stay = false } = {}) {
   if (driveBusy) return;
   if (!googleAccountReady()) {
-    if (!stay) {
-      scrollToGoogleSetup();
-      return;
-    }
+    if (!stay) return;
     const go = await confirmAction(t("Google is not signed in. Do you want to sign in?"), "Sign In");
     if (go) openGoogleSetup();
     return;
   }
   const folder = storedFolder();
   if (!folder) {
-    showToast(stay ? "Choose a Google Drive folder on Setup." : "Choose a Google Drive folder below.");
-    if (!stay) scrollToGoogleSetup();
+    offerGatherFolder();
     return;
   }
   const before = syncStatus;
@@ -6070,6 +6049,10 @@ async function onClick(event) {
     else render();
     return;
   }
+  if (action === "setup-tab") {
+    showSetupTab(target.dataset.tab);
+    return;
+  }
   if (!course) return;
 
   if (action === "view-photo") {
@@ -6078,26 +6061,34 @@ async function onClick(event) {
     if (src) showEntryPhoto(src);
     return;
   }
-  if (action === "setup-tab") {
-    showSetupTab(target.dataset.tab);
-    return;
-  }
   if (action === "save-skill-list" && course) {
     const saved = syncSkillList(course, document.getElementById("skill-list")?.value || "");
     if (saved === false) showToast("Saved.");
     return;
   }
   if (action === "save-expectation-list") {
+    if (!course) {
+      showToast("Create a class to get started.");
+      return;
+    }
     const saved = syncExpectationList(course, document.getElementById("expectation-list")?.value || "");
     if (saved === false) showToast("Saved.");
     return;
   }
   if (action === "save-behaviour-list") {
+    if (!course) {
+      showToast("Create a class to get started.");
+      return;
+    }
     const saved = syncBehaviourList(course, document.getElementById("behaviour-list")?.value || "");
     if (saved === false) showToast("Saved.");
     return;
   }
   if (action === "save-student-list") {
+    if (!course) {
+      showToast("Create a class to get started.");
+      return;
+    }
     const saved = await syncStudentList(course, document.getElementById("student-list")?.value || "");
     if (saved === false) showToast("Saved.");
     return;
@@ -7347,11 +7338,7 @@ function restoreRememberedScroll() {
 }
 
 function showGoogleSetupAfterSignIn() {
-  ui.setupOpen = { google: true };
-  const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
-  const hash = course ? hrefFor(course.id, "setup") : "#/setup";
-  if ((location.hash || "#/").split("?")[0] !== hash) location.hash = hash;
-  else render();
+  render();
   restoreRememberedScroll();
 }
 
@@ -7436,7 +7423,6 @@ function start() {
     tickHallWatch();
   });
   const returningFromGoogle = googleAuthReturning();
-  if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
   if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
   else {
