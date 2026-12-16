@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=53";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=48";
+} from "./model.js?v=54";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=49";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -4738,6 +4738,7 @@ function googleSetupBody() {
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
       <button type="button" class="ghost full-button google-import" data-action="import-folder-classes">${esc(t("Import Classes"))}</button>
+      <button type="button" class="ghost full-button" data-action="import">${esc(t("Import Class from CSV File"))}</button>
       <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`;
 }
 
@@ -5114,6 +5115,40 @@ async function readClassesFromFolder(token, folderId) {
   return coursesFromCsvFiles(token, await listCsvFiles(token, folderId));
 }
 
+function mergeImportedCourses(current, incoming) {
+  const byId = new Map((current || []).map((course) => [course.id, course]));
+  for (const course of incoming || []) {
+    const previous = byId.get(course.id);
+    if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
+  }
+  return [...byId.values()];
+}
+
+function askCopiedCsvChoice(folderName, foundCount) {
+  const lead = foundCount
+    ? t("Gather can open {count} class files it created in {folder}. Choose copied CSV files to include those as well.", { count: foundCount, folder: folderName })
+    : t("Copied class CSV files in {folder} have to be chosen so Gather can open them.", { folder: folderName });
+  const continueButton = foundCount ? `<button class="primary" value="continue" type="submit">${esc(t("Continue"))}</button>` : "";
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Import Classes"))}</h2><p>${esc(lead)}</p><menu class="stack-menu">
+    <button class="primary" value="choose" type="submit">${esc(t("Choose Files"))}</button>
+    ${continueButton}
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
+  </menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    let choice = "";
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        choice = button.value;
+      });
+    });
+    modalEl.addEventListener("close", () => {
+      const value = choice || modalEl.returnValue;
+      resolve(value === "choose" || value === "continue" ? value : "");
+    }, { once: true });
+  });
+}
+
 async function recoverClassFiles(token, folderId) {
   const choose = await confirmAction(t("Gather cannot open the class CSV files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
   if (!choose) return [];
@@ -5258,7 +5293,27 @@ async function importClassesFromFolder() {
       setSyncStatus(before);
       return;
     }
-    const remote = await readClassesFromFolder(saved.token, folder.id);
+    let remote = await readClassesFromFolder(saved.token, folder.id);
+    const copies = await askCopiedCsvChoice(folder.name, remote.length);
+    if (copies === "choose") {
+      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose class CSV files"));
+      if (!files.length && !remote.length) {
+        showToast("Import cancelled.");
+        setSyncStatus(before);
+        return;
+      }
+      const picked = await coursesFromCsvFiles(saved.token, files);
+      if (files.length && !picked.length && !remote.length) {
+        showToast("Those files are not Gather class CSV files.");
+        setSyncStatus(before);
+        return;
+      }
+      remote = mergeImportedCourses(remote, picked);
+    } else if (copies !== "continue") {
+      showToast("Import cancelled.");
+      setSyncStatus(before);
+      return;
+    }
     if (!remote.length) {
       showToast("There are no class CSV files in {folder}.", { folder: folder.name });
       setSyncStatus(before);
