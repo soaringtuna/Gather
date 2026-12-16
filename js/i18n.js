@@ -386,7 +386,7 @@ const FR = {
   "Add expectations": "Ajouter des attentes",
   "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.": "Dans Curriculum, tapez toute attente supplémentaire sur sa propre ligne, puis appuyez sur Enregistrer la liste des attentes. Les habiletés d'apprentissage ont leur propre liste.",
   "Google Drive": "Google Drive",
-  "Gather works best with Google Drive. Press Sync Data to sign in. Gather looks for a folder named Gather.": "Gather fonctionne mieux avec Google Drive. Appuyez sur Synchroniser pour vous connecter. Gather cherche un dossier nommé Gather.",
+  "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. The tab stays there after you sign in. Gather looks for a folder named Gather.": "Gather fonctionne mieux avec Google Drive. Dans Configuration, ouvrez l'onglet Google Drive et appuyez sur Connexion. L'onglet reste là après la connexion. Gather cherche un dossier nommé Gather.",
   "Connect a Google account": "Connecter un compte Google",
   "The Google Drive tab in Setup keeps the account you signed in with and the Gather folder.": "L'onglet Google Drive dans Configuration garde le compte avec lequel vous vous êtes connecté et le dossier Gather.",
   "Choose a Drive folder": "Choisir un dossier Drive",

@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=46";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=41";
+} from "./model.js?v=47";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=42";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -149,7 +149,7 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Google Drive", body: "Gather works best with Google Drive. Press Sync Data to sign in. Gather looks for a folder named Gather.", page: "class", target: ".sync-icon" },
+  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. The tab stays there after you sign in. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
@@ -1665,6 +1665,7 @@ function scrollOpenedPanel(panel) {
 }
 
 const SETUP_TABS = [
+  ["google", "Google Drive"],
   ["course", "Course Details"],
   ["students", "Students"],
   ["expectations", "Curriculum"],
@@ -1813,7 +1814,7 @@ function classSwitcher(course) {
 function shell(route, course, body) {
   const capturing = route.name === "capture";
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
-  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
+  const tabs = capturing ? "" : pageSwitch(tabCourse, route);
   const heading = course ? "" : route.name === "new" ? t("New Class") : route.name === "home" ? t("Classes") : "";
   const lede = course
     ? ""
@@ -4869,6 +4870,7 @@ function renderSetup(course) {
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
+      ${setupPanel("google", active, googleSetupBody())}
       ${coursePanel}
       ${studentPanel}
       ${expectationPanel}
