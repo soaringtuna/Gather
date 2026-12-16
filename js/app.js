@@ -2,7 +2,7 @@ import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFrom
 import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=28";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=20";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=47";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=42";
+} from "./model.js?v=49";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=44";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -149,8 +149,8 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. The tab stays there after you sign in. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
-  { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", fold: "course", target: ".setup-add" },
+  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
@@ -1372,7 +1372,6 @@ function settleRoute() {
   }
   const hash = location.hash || "";
   const bare = !hash || hash === "#" || hash === "#/";
-  if (!db.courses.length && !db.ready && (route.name === "home" || route.name === "new")) ensureStarterCourse();
   const course = courseById(db.lastCourseId) || db.courses[0];
   if (course && (bare || route.name === "home" || (openOnSetup && (hash === "#/new" || hash === "#/new/")))) {
     place(hrefFor(course.id, openOnSetup ? "setup" : (keptTab || "class")));
@@ -1446,40 +1445,6 @@ function customExpectationOption(selected) {
 function customExpectationFields({ text, saveCustom, textId, checkId }) {
   return `<label class="field" style="margin-top:10px">${esc(t("Custom Expectation"))}<textarea id="${textId}" maxlength="400" placeholder="${esc(t("Describe Your Expectation Here."))}">${esc(text)}</textarea></label>
     <label class="field check"><span><input id="${checkId}" type="checkbox" ${saveCustom ? "checked" : ""}/> ${esc(t("Add This Custom Expectation To The List."))}</span></label>`;
-}
-
-function ensureStarterCourse() {
-  if (db.courses.length) return courseById(db.lastCourseId) || db.courses[0];
-  const students = [
-    ["Maya", "Chen"],
-    ["Omar", "Hassan"],
-    ["Priya", "Singh"],
-    ["Noah", "Bennett"],
-    ["Sofia", "Alvarez"],
-    ["Ethan", "Brooks"],
-  ].map(([firstName, lastName], seat) => ({ id: uid("stu"), firstName, lastName, preferredName: "", seat }));
-  const course = normalizeCourse({
-    id: uid("course"),
-    name: "sample class",
-    code: "TAS1O",
-    grade: 9,
-    semesterLabel: "",
-    period: "1",
-    sample: true,
-    students,
-    expectations: [],
-    expectationsManaged: true,
-    behaviourExpectations: [],
-    sessions: [],
-    entries: [],
-    marks: {},
-  });
-  applyLearningSkills(course, "replace", []);
-  db.courses.push(course);
-  db.lastCourseId = course.id;
-  db.ready = true;
-  persist();
-  return course;
 }
 
 function isNewEntryHash(hash) {
@@ -6044,9 +6009,10 @@ async function onClick(event) {
     const ok = await confirmAction("Erase every course stored in this browser?", "Erase");
     if (!ok) return;
     db = emptyState();
-    const course = ensureStarterCourse();
+    db.ready = true;
+    persist();
     showToast("Browser record erased.");
-    const next = hrefFor(course.id, "setup");
+    const next = "#/setup";
     if ((location.hash || "#/") !== next) location.hash = next;
     else render();
     return;
@@ -7350,7 +7316,8 @@ function start() {
   const firstLaunch = !db.courses.length && !db.ready;
   if (firstLaunch) {
     openOnSetup = true;
-    ensureStarterCourse();
+    db.ready = true;
+    persist();
   } else if (!saved) persist();
   holdViewport();
   appEl.addEventListener("click", (event) => {

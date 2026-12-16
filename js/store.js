@@ -187,7 +187,7 @@ function seatGrid(raw, studentCount) {
 }
 
 export function normalizeState(raw) {
-  const courses = (Array.isArray(raw?.courses) ? raw.courses : []).map(normalizeCourse);
+  const courses = (Array.isArray(raw?.courses) ? raw.courses : []).map(normalizeCourse).filter((course) => !course.sample);
   const lastCourseId = courses.some((course) => course.id === raw?.lastCourseId) ? raw.lastCourseId : courses[0]?.id || null;
   return { version: 3, lastCourseId, backupEmail: String(raw?.backupEmail || "").trim(), courses, ready: Boolean(raw?.ready) || courses.length > 0 };
 }
