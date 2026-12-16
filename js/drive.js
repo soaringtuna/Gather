@@ -83,12 +83,6 @@ export function beginGoogleSignIn() {
   return redirectFor(IDENTITY, "email", prompt).then(() => true);
 }
 
-export function beginAppSignIn() {
-  const saved = storedGoogleToken();
-  if (googleAccountEmail() && saved?.token && canListDrive(saved.scope)) return Promise.resolve(false);
-  return redirectFor(FOLDER_SCOPE, "app-sign-in", "select_account", false).then(() => true);
-}
-
 export function signOutGoogle() {
   const saved = readAccessRecord();
   clearTimeout(refreshTimer);

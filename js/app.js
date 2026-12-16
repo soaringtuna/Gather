@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginAppSignIn, beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=27";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=28";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=20";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=41";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=36";
+} from "./model.js?v=44";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=39";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -136,11 +136,12 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
+  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class. The sample class TAS1O stays on this device so you can look around first.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "Sign in with Google when Gather opens. Gather looks for a folder named Gather. That same account and folder are shown in Setup, on the Google Drive tab.", page: "setup", fold: "google", target: "#google-account-email" },
+  { title: "Connect a Google account", body: "The Google Drive tab in Setup keeps the account you signed in with and the Gather folder.", page: "setup", fold: "google", target: "#google-account-email" },
   { title: "Choose a Drive folder", body: "After you are signed in, open the Google Drive tab in Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
@@ -1364,17 +1365,9 @@ function place(hash) {
 
 let openOnSetup = false;
 
-function googleIdentityReady() {
-  return Boolean(googleAccountEmail() || storedGoogleToken()?.token);
-}
-
 function settleRoute() {
   let route = parseRoute();
-  if (!googleIdentityReady() && route.name !== "signin" && !googleAuthReturning()) {
-    place("#/signin");
-    return;
-  }
-  if (googleIdentityReady() && route.name === "signin") {
+  if (route.name === "signin") {
     const next = courseById(db.lastCourseId) || db.courses[0];
     place(next ? hrefFor(next.id, keptTab || "class") : "#/setup");
     route = parseRoute();
@@ -1557,8 +1550,7 @@ function paint(route, course) {
     return;
   }
   let body = "";
-  if (route.name === "signin") body = renderSignIn();
-  else if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
+  if (!course && (route.name === "class" || route.name === "roster" || route.name === "hall")) body = renderNoClass(route.name);
   else if (!course && route.name === "setup") body = renderEmptySetup();
   else if (route.name === "home") body = renderHome();
   else if (route.name === "new") body = renderNewCourse();
@@ -1676,13 +1668,13 @@ function scrollOpenedPanel(panel) {
 }
 
 const SETUP_TABS = [
+  ["google", "Google Drive"],
   ["course", "Course Details"],
   ["students", "Students"],
   ["expectations", "Curriculum"],
   ["skills", "Learning Skills"],
   ["behaviour", "Behaviour"],
   ["settings", "Settings"],
-  ["google", "Google Drive"],
 ];
 
 function setupTabIcon(id) {
@@ -1824,9 +1816,8 @@ function classSwitcher(course) {
 
 function shell(route, course, body) {
   const capturing = route.name === "capture";
-  const signingIn = route.name === "signin";
   const tabCourse = course || courseById(db.lastCourseId) || db.courses[0] || null;
-  const tabs = !capturing && !signingIn && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
+  const tabs = !capturing && (tabCourse || ["class", "roster", "setup", "tools", "hall"].includes(route.name)) ? pageSwitch(tabCourse, route) : "";
   const heading = course ? "" : route.name === "new" ? t("New Class") : route.name === "home" ? t("Classes") : "";
   const lede = course
     ? ""
@@ -1837,7 +1828,7 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const header = signingIn ? "" : `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
+  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
   const screen = {
     tools: "is-tools",
     new: "is-new",
@@ -1847,7 +1838,6 @@ function shell(route, course, body) {
     setup: "is-setup",
     home: "is-setup",
     capture: "is-capture",
-    signin: "is-sign-in",
   }[route.name] || "";
   return `<div class="shell ${capturing ? "is-capture" : ""} ${screen}">
     ${brandBanner()}
@@ -1897,14 +1887,6 @@ function pageSwitch(course, route) {
 function renderNoClass(page) {
   const title = page === "roster" ? t("Evidence") : page === "hall" ? t("In / Out") : t("Collect");
   return `<section class="card stack"><h1>${esc(title)}</h1><p>${esc(t("Go to Setup and create a class."))}</p><a class="primary setup-add" href="#/setup">${esc(t("Setup"))}</a></section>`;
-}
-
-function renderSignIn() {
-  return `<section class="card sign-in">
-    <h1>${esc(t("Welcome to Gather!"))}</h1>
-    <p>${esc(t("Gather is an efficient classroom management tool designed for real teachers managing real classrooms! Login using your Google account to allow Gather to store your classroom data in your Drive."))}</p>
-    <button type="button" class="primary drive-mark full-button" data-action="app-sign-in">${driveIcon()} <span>${esc(t("Sign in with Google"))}</span></button>
-  </section>`;
 }
 
 function renderEmptySetup() {
@@ -4881,17 +4863,18 @@ function renderSetup(course) {
     <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
     <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
     <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
+    ${remindersList()}
     ${backupPanel()}`);
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
+      ${setupPanel("google", active, googleSetupBody())}
       ${coursePanel}
       ${studentPanel}
       ${expectationPanel}
       ${skillPanel}
       ${behaviourPanel}
       ${settingsPanel}
-      ${setupPanel("google", active, googleSetupBody())}
     </div>
   </div>`;
 }
@@ -5295,9 +5278,39 @@ async function backupClassFiles() {
   return emailBackup();
 }
 
+const REMINDERS_KEY = "class-record-reminders";
 const BACKUP_REMIND_KEY = "class-record-backup-remind-days";
 const BACKUP_REMIND_LAST_KEY = "class-record-backup-last";
 let backupRemindOffered = false;
+
+function teacherReminders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REMINDERS_KEY) || "[]");
+    if (!Array.isArray(saved)) return [];
+    return saved.map((item) => String(item || "").trim().slice(0, 80)).filter(Boolean).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+function saveTeacherReminders(items) {
+  localStorage.setItem(REMINDERS_KEY, JSON.stringify(items.slice(0, 20)));
+}
+
+function remindersList() {
+  const items = teacherReminders();
+  const rows = items.length
+    ? `<ul class="reminder-list">${items.map((item, index) => `<li><span>${esc(item)}</span><button type="button" class="trash-button" data-action="remove-reminder" data-index="${index}" aria-label="${esc(t("Remove {name}", { name: item }))}">${trashIcon()}</button></li>`).join("")}</ul>`
+    : `<p class="sub">${esc(t("Add reminders you want to see here, such as DO your Attendance!"))}</p>`;
+  return `<div class="reminders">
+      <h3>${esc(t("Reminders"))}</h3>
+      ${rows}
+      <form class="reminder-add" data-action="add-reminder">
+        <input name="reminder" type="text" maxlength="80" placeholder="${esc(t("DO your Attendance!"))}" aria-label="${esc(t("Reminder"))}" />
+        <button class="primary" type="submit">${esc(t("Add"))}</button>
+      </form>
+    </div>`;
+}
 
 function backupRemindDays() {
   const count = Number(localStorage.getItem(BACKUP_REMIND_KEY));
@@ -5634,6 +5647,16 @@ async function onClick(event) {
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
+  if (action === "remove-reminder") {
+    const index = Number(target.dataset.index);
+    const items = teacherReminders();
+    if (Number.isInteger(index) && index >= 0 && index < items.length) {
+      items.splice(index, 1);
+      saveTeacherReminders(items);
+      render();
+    }
+    return;
+  }
   if (action === "pick-course") {
     applyCoursePick(target.dataset.code);
     return;
@@ -5654,12 +5677,6 @@ async function onClick(event) {
   if (action === "delete-pass" && course) {
     const pass = coursePasses(course).find((item) => item.id === target.dataset.pass);
     if (pass) await confirmDeleteHallPass(course, pass);
-    return;
-  }
-  if (action === "app-sign-in") {
-    beginAppSignIn().catch((error) => {
-      showToast(error.message || "Google sign-in did not finish.");
-    });
     return;
   }
   if (action === "google-sign-in") {
@@ -5685,9 +5702,9 @@ async function onClick(event) {
     return;
   }
   if (action === "google-sign-out") {
+    const y = window.scrollY;
     logOutGoogle();
-    place("#/signin");
-    render();
+    requestAnimationFrame(() => window.scrollTo(0, y));
     return;
   }
   if (action === "import") return importEl.click();
@@ -6335,6 +6352,18 @@ function onSubmit(event) {
   const course = courseById(route.courseId);
   const action = form.dataset.action;
 
+  if (action === "add-reminder") {
+    const text = String(data.get("reminder") || "").trim().slice(0, 80);
+    if (!text) return;
+    const items = teacherReminders();
+    if (items.some((item) => item.toLowerCase() === text.toLowerCase())) {
+      showToast("That reminder is already on the list.");
+      return;
+    }
+    saveTeacherReminders([...items, text]);
+    render();
+    return;
+  }
   if (action === "save-form") {
     if (course) saveCapture(course);
     return;
@@ -7440,7 +7469,7 @@ function start() {
   const returningFromGoogle = googleAuthReturning();
   if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
-  if (!guideHidden() && !returningFromGoogle && parseRoute().name !== "signin") requestAnimationFrame(() => showGuide(0));
+  if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
   else {
     guideSettled = true;
     maybeRemindBackup();
