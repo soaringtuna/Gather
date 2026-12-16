@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=52";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=47";
+} from "./model.js?v=53";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=48";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -4737,6 +4737,7 @@ function googleSetupBody() {
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
+      <button type="button" class="ghost full-button google-import" data-action="import-folder-classes">${esc(t("Import Classes"))}</button>
       <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`;
 }
 
@@ -5204,6 +5205,90 @@ function askImportFolderClasses(courses) {
   });
 }
 
+function askConfirmFolderImport(courses, folderName) {
+  const items = courses.map((course, index) => `<li><label class="check"><input type="checkbox" name="import-course" value="${index}" checked /> ${esc(folderClassLabel(course))}</label></li>`).join("");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Import Classes"))}</h2><p>${esc(t("These classes are in {folder}. Choose which ones to import into Gather.", { folder: folderName }))}</p><ul class="import-list">${items}</ul><p class="sub" id="import-choice-note"></p><menu class="stack-menu">
+    <button class="primary" value="import" type="submit">${esc(t("Import"))}</button>
+    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
+  </menu></form>`;
+  const form = modalEl.querySelector("form");
+  let choice = null;
+  form.addEventListener("submit", (event) => {
+    if ((event.submitter?.value || "") !== "import") {
+      choice = null;
+      return;
+    }
+    const picked = [...form.querySelectorAll("input[name='import-course']:checked")].map((box) => courses[Number(box.value)]).filter(Boolean);
+    if (!picked.length) {
+      event.preventDefault();
+      const note = document.getElementById("import-choice-note");
+      if (note) note.textContent = t("Choose at least one class.");
+      return;
+    }
+    choice = picked;
+  });
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => resolve(choice), { once: true });
+  });
+}
+
+async function importClassesFromFolder() {
+  if (driveBusy) return;
+  if (!googleAccountReady()) {
+    showToast("Sign in first.");
+    return;
+  }
+  const folder = storedFolder();
+  if (!folder) {
+    showToast("Choose a folder first.");
+    return;
+  }
+  const before = syncStatus;
+  driveBusy = true;
+  setSyncStatus("syncing");
+  try {
+    if (await beginDriveFolder("import-folder")) {
+      sessionStorage.setItem("class-record-google-import", "1");
+      return;
+    }
+    const saved = storedGoogleToken();
+    if (!saved?.token || !canListDrive(saved.scope)) {
+      showToast("Sign in first.");
+      setSyncStatus(before);
+      return;
+    }
+    const remote = await readClassesFromFolder(saved.token, folder.id);
+    if (!remote.length) {
+      showToast("There are no class CSV files in {folder}.", { folder: folder.name });
+      setSyncStatus(before);
+      return;
+    }
+    const selected = await askConfirmFolderImport(remote, folder.name);
+    if (!selected?.length) {
+      showToast("Import cancelled.");
+      setSyncStatus(before);
+      return;
+    }
+    applyRemoteClasses(selected, { includeNew: true });
+    if (!db.lastCourseId) db.lastCourseId = db.courses[0]?.id || null;
+    db.ready = true;
+    saveState(db);
+    showToast(selected.length === 1 ? "Imported {name} from {folder}." : "Imported {count} classes from {folder}.", selected.length === 1 ? { name: folderClassLabel(selected[0]), folder: folder.name } : { count: selected.length, folder: folder.name });
+    setSyncStatus(before);
+    render();
+  } catch (error) {
+    showToast(error.message || "The class files could not be read.");
+    setSyncStatus("error");
+  } finally {
+    driveBusy = false;
+    if (driveSyncQueued) {
+      driveSyncQueued = false;
+      scheduleDriveSync();
+    }
+  }
+}
+
 function chooseBackupMode() {
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Backup Class to CSV File"))}</h2><p>${esc(t("Email the CSV file, or download it."))}</p><menu class="stack-menu">
     <button class="primary" value="email" type="submit">${esc(t("Email the CSV File"))}</button>
@@ -5645,6 +5730,7 @@ async function onClick(event) {
     });
     return;
   }
+  if (action === "import-folder-classes") return importClassesFromFolder();
   if (action === "choose-drive-folder") {
     const y = window.scrollY;
     rememberScroll();
@@ -7452,6 +7538,8 @@ async function resumeGoogle() {
   if (result && !silent) showGoogleSetupAfterSignIn();
   if (!storedGoogleToken()) await restoreGoogleSession({ redirect: true });
   refreshGoogleFields();
+  const wantsImport = sessionStorage.getItem("class-record-google-import") === "1";
+  if (wantsImport) sessionStorage.removeItem("class-record-google-import");
   const wantsPull = sessionStorage.getItem("class-record-google-pull") === "1" || sessionStorage.getItem("class-record-google-save") === "1";
   if (wantsPull) {
     sessionStorage.removeItem("class-record-google-pull");
@@ -7459,7 +7547,9 @@ async function resumeGoogle() {
   }
   const token = storedGoogleToken();
   const folder = storedFolder();
-  if (wantsPull && !result?.error && folder && token?.token && canListDrive(token.scope)) {
+  if (wantsImport && !result?.error && folder && token?.token && canListDrive(token.scope)) {
+    importClassesFromFolder();
+  } else if (wantsPull && !result?.error && folder && token?.token && canListDrive(token.scope)) {
     drivePull();
   } else if (!result?.error && result?.pending === "gather-folder" && canListDrive(result.token?.scope)) {
     try {

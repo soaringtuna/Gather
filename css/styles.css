@@ -171,6 +171,7 @@ a { color: var(--green-2); }
 .drive-mark { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 #google-panel > .primary { display: flex; width: calc(100% - 40px); box-sizing: border-box; align-items: center; justify-content: center; gap: 8px; text-align: center; white-space: normal; line-height: 1.25; min-height: 52px; height: auto; }
 #google-panel > .google-sign-out { background: white; color: var(--ink); }
+.setup-panel .google-import { margin-top: 12px; }
 #drive-browser:empty { display: none; margin: 0; }
 .google-setup-title { display: flex; align-items: center; gap: 8px; }
 #google-panel,
