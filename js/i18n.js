@@ -149,6 +149,8 @@ const FR = {
   "There is no CSV file for this class in the sync folder.": "Il n'y a pas de fichier CSV pour cette classe dans le dossier de synchronisation.",
   "The CSV file could not be deleted from the sync folder.": "Le fichier CSV n'a pas pu être supprimé du dossier de synchronisation.",
   "Sign in before the CSV file can be deleted from the sync folder.": "Connectez-vous avant de pouvoir supprimer le fichier CSV du dossier de synchronisation.",
+  "There is no CSV file for {name} in {folder}. A new file will be created there.": "Il n'y a pas de fichier CSV pour {name} dans {folder}. Un nouveau fichier y sera créé.",
+  "There is no CSV file for {count} classes in {folder}. New files will be created there.": "Il n'y a pas de fichier CSV pour {count} classes dans {folder}. De nouveaux fichiers y seront créés.",
   "GOOGLE DRIVE SETUP": "CONFIGURATION DE GOOGLE DRIVE",
   "Welcome to Gather!": "Bienvenue dans Gather!",
   "Gather is an efficient classroom management tool designed for real teachers managing real classrooms! Login using your Google account to allow Gather to store your classroom data in your Drive.": "Gather est un outil efficace de gestion de classe, conçu pour de vrais enseignants dans de vraies classes! Connectez-vous avec votre compte Google pour permettre à Gather de conserver vos données de classe dans votre Drive.",

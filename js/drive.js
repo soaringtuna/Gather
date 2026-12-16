@@ -518,15 +518,19 @@ export async function createGatherFolder(token) {
 }
 
 async function findCsvByName(token, folderId, name) {
-  const matches = (await listDriveFilesSoft(token, `name = '${driveQueryName(name)}' and trashed = false`)).filter(isPlainCsv);
-  const inFolder = matches.find((file) => (file.parents || []).includes(folderId));
-  if (inFolder) return inFolder;
+  const parent = folderParent(folderId);
+  const matches = (await listDriveFilesSoft(token, `name = '${driveQueryName(name)}' and '${parent}' in parents and trashed = false`)).filter(isPlainCsv);
+  if (matches[0]) return matches[0];
   const known = knownCsvFiles().find((item) => item.name === name);
-  if (known) {
-    const saved = matches.find((file) => file.id === known.id) || await readCsvMeta(token, known.id);
-    if (saved && isPlainCsv(saved)) return saved;
-  }
-  return matches[0] || null;
+  if (!known) return null;
+  const saved = await readCsvMeta(token, known.id);
+  if (saved && (saved.parents || []).includes(parent)) return saved;
+  return null;
+}
+
+export async function classFileInFolder(token, folderId, name) {
+  const file = await findCsvByName(token, folderId, name);
+  return Boolean(file?.id);
 }
 
 async function uploadCsv(token, folderId, name, csv) {
@@ -596,13 +600,10 @@ export async function listCsvFiles(token, folderId) {
   } catch (error) {
     folderError = error;
   }
-  // drive.file can still open a class file after the saved folder id is lost.
-  for (const file of await listDriveFilesSoft(token, "trashed = false")) addCsv(found, file);
-  for (const file of await listDriveFilesSoft(token, "appProperties has { key='gather' and value='class' } and trashed = false")) addCsv(found, file);
   for (const known of knownCsvFiles()) {
     if (found.has(known.id)) continue;
     const file = await readCsvMeta(token, known.id);
-    if (file) addCsv(found, file);
+    if (file && (file.parents || []).includes(parent)) addCsv(found, file);
   }
   if (!found.size && folderError) throw folderError;
   const files = [...found.values()].map((file) => ({

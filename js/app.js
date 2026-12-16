@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=29";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=30";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=51";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=46";
+} from "./model.js?v=52";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=47";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -5145,8 +5145,15 @@ async function saveClassesToFolder(token, folderId, { merge = true } = {}) {
   if (merge) added = applyRemoteClasses(await readClassesFromFolder(token, folderId), { includeNew: false });
   const files = classExports();
   if (!files.length) throw new Error("There is no class to save.");
+  const folderName = storedFolder()?.name || "the sync folder";
+  const missing = [];
+  for (const item of files) {
+    if (!(await classFileInFolder(token, folderId, item.name))) missing.push(item.name);
+  }
+  if (missing.length === 1) showToast("There is no CSV file for {name} in {folder}. A new file will be created there.", { name: missing[0], folder: folderName });
+  else if (missing.length) showToast("There is no CSV file for {count} classes in {folder}. New files will be created there.", { count: missing.length, folder: folderName });
   for (const item of files) await uploadToFolder(token, folderId, item.name, item.csv);
-  return { names: files.map((item) => item.name), added };
+  return { names: files.map((item) => item.name), added, created: missing };
 }
 
 function savedClassMessage(names, folderName) {
@@ -5469,6 +5476,7 @@ async function chooseDriveFolder(button) {
     if (!folder) return;
     rememberFolder(folder);
     showToast(t("Google folder set to {name}.", { name: folder.name }));
+    autoDriveSync();
   } catch (error) {
     showToast(error.message || "The folder could not be opened.");
   } finally {
