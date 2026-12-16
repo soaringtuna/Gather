@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=44";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=39";
+} from "./model.js?v=45";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=40";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -95,6 +95,19 @@ let paintedHash = "";
 let scrollEntryDetails = false;
 let scrollStudentEntries = "";
 let scrollSetupFold = "";
+let backupScrollY = null;
+
+function keepBackupScroll() {
+  if (backupScrollY == null) return;
+  const y = backupScrollY;
+  backupScrollY = null;
+  const pin = () => window.scrollTo(0, y);
+  pin();
+  requestAnimationFrame(() => {
+    pin();
+    requestAnimationFrame(pin);
+  });
+}
 let focusStudentList = false;
 let focusEntryId = "";
 
@@ -4854,17 +4867,18 @@ function renderSetup(course) {
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
       <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, (course.behaviourExpectations || []).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `    <label class="field">${esc(t("Language"))}
+  const settingsPanel = setupPanel("settings", active, `${backupPanel()}
+    <div class="backup-remind">
+      <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
+      <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
+    </div>
+    <label class="field">${esc(t("Language"))}
       <select id="app-language" aria-label="${esc(t("Language"))}">
         <option value="en" ${getLang() === "en" ? "selected" : ""}>English</option>
         <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
       </select>
     </label>
-    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
-    <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
-    <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
-    ${remindersList()}
-    ${backupPanel()}`);
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>`);
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
@@ -5278,39 +5292,9 @@ async function backupClassFiles() {
   return emailBackup();
 }
 
-const REMINDERS_KEY = "class-record-reminders";
 const BACKUP_REMIND_KEY = "class-record-backup-remind-days";
 const BACKUP_REMIND_LAST_KEY = "class-record-backup-last";
 let backupRemindOffered = false;
-
-function teacherReminders() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(REMINDERS_KEY) || "[]");
-    if (!Array.isArray(saved)) return [];
-    return saved.map((item) => String(item || "").trim().slice(0, 80)).filter(Boolean).slice(0, 20);
-  } catch {
-    return [];
-  }
-}
-
-function saveTeacherReminders(items) {
-  localStorage.setItem(REMINDERS_KEY, JSON.stringify(items.slice(0, 20)));
-}
-
-function remindersList() {
-  const items = teacherReminders();
-  const rows = items.length
-    ? `<ul class="reminder-list">${items.map((item, index) => `<li><span>${esc(item)}</span><button type="button" class="trash-button" data-action="remove-reminder" data-index="${index}" aria-label="${esc(t("Remove {name}", { name: item }))}">${trashIcon()}</button></li>`).join("")}</ul>`
-    : `<p class="sub">${esc(t("Add reminders you want to see here, such as DO your Attendance!"))}</p>`;
-  return `<div class="reminders">
-      <h3>${esc(t("Reminders"))}</h3>
-      ${rows}
-      <form class="reminder-add" data-action="add-reminder">
-        <input name="reminder" type="text" maxlength="80" placeholder="${esc(t("DO your Attendance!"))}" aria-label="${esc(t("Reminder"))}" />
-        <button class="primary" type="submit">${esc(t("Add"))}</button>
-      </form>
-    </div>`;
-}
 
 function backupRemindDays() {
   const count = Number(localStorage.getItem(BACKUP_REMIND_KEY));
@@ -5647,16 +5631,6 @@ async function onClick(event) {
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
-  if (action === "remove-reminder") {
-    const index = Number(target.dataset.index);
-    const items = teacherReminders();
-    if (Number.isInteger(index) && index >= 0 && index < items.length) {
-      items.splice(index, 1);
-      saveTeacherReminders(items);
-      render();
-    }
-    return;
-  }
   if (action === "pick-course") {
     applyCoursePick(target.dataset.code);
     return;
@@ -6352,18 +6326,6 @@ function onSubmit(event) {
   const course = courseById(route.courseId);
   const action = form.dataset.action;
 
-  if (action === "add-reminder") {
-    const text = String(data.get("reminder") || "").trim().slice(0, 80);
-    if (!text) return;
-    const items = teacherReminders();
-    if (items.some((item) => item.toLowerCase() === text.toLowerCase())) {
-      showToast("That reminder is already on the list.");
-      return;
-    }
-    saveTeacherReminders([...items, text]);
-    render();
-    return;
-  }
   if (action === "save-form") {
     if (course) saveCapture(course);
     return;
@@ -7326,13 +7288,17 @@ function onSetupFold(event) {
   if (!fold.dataset.fold) return;
   if (!fold.open) {
     ui.setupOpen[fold.dataset.fold] = false;
+    if (fold.dataset.fold === "backup") keepBackupScroll();
     return;
   }
   ui.setupOpen = { [fold.dataset.fold]: true };
   fold.parentElement?.querySelectorAll(".setup-fold").forEach((other) => {
     if (other !== fold) other.open = false;
   });
-  if (fold.dataset.fold === "google") return;
+  if (fold.dataset.fold === "google" || fold.dataset.fold === "backup") {
+    if (fold.dataset.fold === "backup") keepBackupScroll();
+    return;
+  }
   scrollOpenedPanel(fold);
 }
 
@@ -7449,6 +7415,9 @@ function start() {
   appEl.addEventListener("keydown", onClassSwitchKey);
   appEl.addEventListener("scroll", onWheelScroll, true);
   appEl.addEventListener("toggle", onSetupFold, true);
+  appEl.addEventListener("pointerdown", (event) => {
+    if (event.target.closest?.("[data-fold='backup'] > summary")) backupScrollY = window.scrollY;
+  }, true);
   appEl.addEventListener("pointerdown", onPointerDown);
   appEl.addEventListener("pointermove", onPointerMove);
   appEl.addEventListener("pointerup", onPointerUp);
