@@ -1,8 +1,8 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=23";
+import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
 import { beginAppSignIn, beginDriveFolder, beginGoogleSignIn, canListDrive, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, uploadToFolder } from "./drive.js?v=27";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=19";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=20";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=39";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=34";
+} from "./model.js?v=41";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=36";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -143,7 +143,7 @@ const GUIDE_STEPS = [
   { title: "Connect a Google account", body: "Sign in with Google when Gather opens. Gather looks for a folder named Gather. That same account and folder are shown in Setup, on the Google Drive tab.", page: "setup", fold: "google", target: "#google-account-email" },
   { title: "Choose a Drive folder", body: "After you are signed in, open the Google Drive tab in Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
-  { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
   { title: "Back up the CSV files", body: "In Setup, open Settings, then open Offline Backup / Restore. Backup Class to CSV File keeps a copy you can email or download. Import Class from CSV File brings a class back.", page: "setup", fold: "backup", target: "#backup-panel" },
 ];
@@ -233,6 +233,7 @@ function onGuideClick(event) {
     modalEl.classList.remove("guide-dialog");
     guideSettled = true;
     tickHallWatch();
+    maybeRemindBackup();
     return;
   }
   if (action === "guide-prev") showGuide(step - 1);
@@ -1544,7 +1545,12 @@ function render() {
   document.title = course ? `${course.code || course.name} · Gather` : "Gather";
 }
 
+function syncFlashClock() {
+  document.documentElement.style.setProperty("--flash-delay", `${-(Date.now() % 500)}ms`);
+}
+
 function paint(route, course) {
+  syncFlashClock();
   if (route.courseId && !course) {
     appEl.innerHTML = shell(route, null, `<section class="card"><h1>${esc(t("That Course Is Not On This Device"))}</h1><p><a href="#/">${esc(t("Back to courses"))}</a></p></section>`);
     paintSyncStatus();
@@ -2604,9 +2610,32 @@ function weekStartFor(course) {
   return monday;
 }
 
+function observationOnDay(entry, studentId, day) {
+  return entry.studentId === studentId && entry.kind === "observation" && !isBehaviourEntry(entry) && entry.date === day;
+}
+
+function dailyEntryCount(course, studentId, day) {
+  return course.entries.filter((entry) => observationOnDay(entry, studentId, day)).length;
+}
+
 function weeklyEntryCount(course, studentId, start) {
   const end = shiftISO(start, 6);
   return course.entries.filter((entry) => entry.studentId === studentId && entry.kind === "observation" && !isBehaviourEntry(entry) && entry.date >= start && entry.date <= end).length;
+}
+
+function studentIsOut(course, studentId) {
+  return coursePasses(course).some((pass) => pass.studentId === studentId && !pass.inAt);
+}
+
+function lagFlag() {
+  return `<span class="lag-flag" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h2v18H5zm3 1h12l-3 4 3 4H8z"/></svg></span>`;
+}
+
+function goalNote(daily, weekly) {
+  if (!daily && !weekly) return t("Choose a daily goal, a weekly goal, or both. Zero turns a goal off.");
+  if (daily && weekly) return t("A yellow tile with a flag means the student is behind the daily goal of {daily} or the weekly goal of {weekly}. Green means both goals are met.", { daily, weekly });
+  if (daily) return t(daily === 1 ? "A yellow tile with a flag means the student does not yet have {count} observation today. Green means the daily goal is met." : "A yellow tile with a flag means the student does not yet have {count} observations today. Green means the daily goal is met.", { count: daily });
+  return t(weekly === 1 ? "A yellow tile with a flag means the student does not yet have {count} observation this week. Green means the weekly goal is met." : "A yellow tile with a flag means the student does not yet have {count} observations this week. Green means the weekly goal is met.", { count: weekly });
 }
 
 function seatLayout(course) {
@@ -3227,7 +3256,7 @@ function outBar(route) {
       reason: t(hallReasonLabel(pass.reason)),
       time: shortStay(pass.outAt),
     });
-    return `<button type="button" class="out-chip" data-action="show-out" data-course="${esc(course.id)}" aria-label="${esc(label)}"><strong>${esc(studentName(student))}</strong><span>${esc(t(hallReasonLabel(pass.reason)))}</span>${other ? `<span>${esc(course.code || course.name)}</span>` : ""}<span data-out-at="${esc(pass.outAt)}">${esc(shortStay(pass.outAt))}</span></button>`;
+    return `<button type="button" class="out-chip is-out" data-action="show-out" data-course="${esc(course.id)}" aria-label="${esc(label)}"><strong>${esc(studentName(student))}</strong><span>${esc(t(hallReasonLabel(pass.reason)))}</span>${other ? `<span>${esc(course.code || course.name)}</span>` : ""}<span data-out-at="${esc(pass.outAt)}">${esc(shortStay(pass.outAt))}</span></button>`;
   }).join("");
   return `<div class="out-bar" role="status" aria-label="${esc(t("Students out of class"))}">${chips}</div>`;
 }
@@ -3342,23 +3371,39 @@ function renderHall(course) {
   </div>`;
 }
 
+function enteredToday(course, studentId, today) {
+  return course.entries.some((entry) => entry.studentId === studentId && entry.date === today);
+}
+
+function todayMark(done) {
+  return `<span class="today-mark${done ? " is-done" : ""}" aria-hidden="true"></span>`;
+}
+
 function seatPlanPanel(course, { picking = false, hall = false, layout, target, weekStart }) {
   const picked = new Set(picking ? (ui.multi?.ids || []) : []);
+  const today = todayISO();
   const tiles = layout.cells
     .map((student) => {
       if (!student) return `<div class="tile is-empty" aria-hidden="true"></div>`;
       if (hall) return hallTile(course, student, weekStart);
       const weekly = weeklyEntryCount(course, student.id, weekStart);
+      const dailyCount = dailyEntryCount(course, student.id, today);
+      const dailyTarget = Number(course.dailyTarget) || 0;
       const total = course.entries.filter((entry) => entry.studentId === student.id && !isBehaviourEntry(entry)).length;
-      const tone = target ? (weekly >= target ? "is-met" : "is-short") : "";
+      const done = enteredToday(course, student.id, today);
+      const out = studentIsOut(course, student.id);
+      const lagging = (dailyTarget > 0 && dailyCount < dailyTarget) || (target > 0 && weekly < target);
+      const met = (dailyTarget > 0 || target > 0) && !lagging;
+      const tone = met ? "is-met" : lagging ? "is-short" : "";
       const progress = target ? t(", {weekly} of {target} observations toward the weekly goal", { weekly, target }) : "";
+      const dailyProgress = dailyTarget ? t(", {daily} of {target} observations today", { daily: dailyCount, target: dailyTarget }) : "";
       const chosen = picked.has(student.id);
-      const extra = `${progress}${picking ? t(chosen ? ", selected" : ", not selected") : ""}`;
+      const extra = `${progress}${dailyProgress}${t(done ? ", entry saved today" : ", no entry today")}${lagging ? t(", behind the observation goal") : ""}${out ? t(", out of class") : ""}${picking ? t(chosen ? ", selected" : ", not selected") : ""}`;
       const label = t("{name}, {weekly} this week, {total} total{extra}", { name: studentName(student), weekly, total, extra });
       const face = picking
         ? `<button type="button" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${chosen ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`
         : `<button type="button" data-action="quick-entry" data-student="${esc(student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`;
-      return `<div class="tile ${tone}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
+      return `<div class="tile ${tone}${out ? " is-out" : ""}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}${lagging ? lagFlag() : ""}${todayMark(done)}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
   const listView = ui.studentView === "list";
@@ -3372,6 +3417,7 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
   const seatNote = [
     hall ? t("Tap a student to sign them out. Tap again when they return.") : "",
     course.seatLocked ? "" : t("Drag tiles to rearrange them."),
+    hall ? "" : t("A check in the bottom right means an entry was saved for that student today. An empty square means none yet today."),
   ].filter(Boolean).join(" ");
   const addStudents = `<button type="button" class="primary add-students" data-action="add-students">${esc(t("Add Students"))}</button>`;
   const tileBlock = course.students.length
@@ -3418,6 +3464,7 @@ function renderClass(course) {
   const mode = ui.entryMode === "multi" ? "multi" : "single";
   const layout = seatLayout(course);
   const target = Number(course.weeklyTarget) || 0;
+  const dailyTarget = Number(course.dailyTarget) || 0;
   const weekStart = weekStartFor(course);
   if (mode === "multi" && !ui.multi) ui.multi = { kind: "observation", level: null, percent: null, ids: [], note: "" };
   const seatPlan = seatPlanPanel(course, { picking: mode === "multi", layout, target, weekStart });
@@ -3430,12 +3477,18 @@ function renderClass(course) {
       <h2>${esc(t("DATA COLLECTION GOALS"))}</h2>
       <label class="field week-date">${esc(t("Week Of"))}<input id="week-start" type="date" value="${esc(weekStart)}" /></label>
       <div class="goal-block">
-        <p class="goal-label" id="weekly-goal-label">${esc(t("Observations per student"))}</p>
+        <p class="goal-label" id="daily-goal-label">${esc(t("Each day"))}</p>
+        <div class="goal-picks" role="group" aria-labelledby="daily-goal-label">
+          ${[0, 1, 2, 3, 4, 5].map((count) => `<button type="button" class="goal-pick${count === dailyTarget ? " is-selected" : ""}" data-action="set-daily" data-count="${count}" aria-pressed="${count === dailyTarget ? "true" : "false"}">${count}</button>`).join("")}
+        </div>
+      </div>
+      <div class="goal-block">
+        <p class="goal-label" id="weekly-goal-label">${esc(t("This week"))}</p>
         <div class="goal-picks" role="group" aria-labelledby="weekly-goal-label">
           ${[0, 1, 2, 3, 4, 5].map((count) => `<button type="button" class="goal-pick${count === target ? " is-selected" : ""}" data-action="set-weekly" data-count="${count}" aria-pressed="${count === target ? "true" : "false"}">${count}</button>`).join("")}
         </div>
       </div>
-      <p class="week-note">${esc(target ? t(target === 1 ? "Each tile turns yellow until the student has {count} observation this week, then green." : "Each tile turns yellow until the student has {count} observations this week, then green.", { count: target }) : t("Choose your goal for number of entries per student for the week."))}</p>
+      <p class="week-note">${esc(goalNote(dailyTarget, target))}</p>
     </section>`;
   const body = `${seatPlan}${details}${goals}`;
   return `<div class="stack class-page">
@@ -4063,6 +4116,7 @@ function excelSheets(course) {
       ["Grade", numberOrBlank(course.grade)],
       ["Semester", course.semesterLabel || ""],
       ["Period", course.period ? `Period ${course.period}` : ""],
+      ["Daily observation goal", numberOrBlank(course.dailyTarget)],
       ["Weekly observation goal", numberOrBlank(course.weeklyTarget)],
       ["Week starting", course.weekStart || ""],
     ] },
@@ -4825,6 +4879,8 @@ function renderSetup(course) {
       </select>
     </label>
     <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
+    <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
+    <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
     ${backupPanel()}`);
   return `<div class="stack">
     <div class="setup-switch">
@@ -5210,6 +5266,7 @@ async function emailBackup() {
   if (navigator.canShare?.({ files: files.map((item) => item.file) })) {
     try {
       await navigator.share({ files: files.map((item) => item.file), title: "Gather backup", text: `Gather backup for ${email}` });
+      markBackupReminded();
       showToast(t("Shared. Send the CSV files to {email}.", { email }));
       return;
     } catch (error) {
@@ -5218,6 +5275,7 @@ async function emailBackup() {
   }
   const names = downloadClassFiles();
   window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Gather backup")}&body=${encodeURIComponent(`Attach ${names.join(", ")}. Import a file to update that class. Other classes stay.`)}`;
+  markBackupReminded();
   showToast("CSV files downloaded. Attach them to the email.");
 }
 
@@ -5235,6 +5293,57 @@ async function backupClassFiles() {
     return;
   }
   return emailBackup();
+}
+
+const BACKUP_REMIND_KEY = "class-record-backup-remind-days";
+const BACKUP_REMIND_LAST_KEY = "class-record-backup-last";
+let backupRemindOffered = false;
+
+function backupRemindDays() {
+  const count = Number(localStorage.getItem(BACKUP_REMIND_KEY));
+  return Number.isInteger(count) && count >= 1 && count <= 365 ? count : 0;
+}
+
+function markBackupReminded() {
+  localStorage.setItem(BACKUP_REMIND_LAST_KEY, todayISO());
+}
+
+function backupDue() {
+  const days = backupRemindDays();
+  if (!days || !db.courses.length) return false;
+  const last = localStorage.getItem(BACKUP_REMIND_LAST_KEY) || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(last)) return true;
+  return todayISO() >= isoPlusDays(last, days);
+}
+
+function maybeRemindBackup() {
+  if (backupRemindOffered || !guideSettled) return;
+  setTimeout(() => {
+    if (backupRemindOffered || modalEl.open || parseRoute().name === "signin" || !backupDue()) return;
+    backupRemindOffered = true;
+    askBackupReminder();
+  }, 1200);
+}
+
+function askBackupReminder() {
+  const days = backupRemindDays();
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email a CSV backup"))}</h2><p>${esc(t("It is time to email a backup of your class CSV files. This reminder repeats every {count} days.", { count: days }))}</p><menu class="stack-menu"><button class="primary" value="email" type="submit">${esc(t("Email the CSV File"))}</button><button class="ghost" value="later" type="submit">${esc(t("Later"))}</button></menu></form>`;
+  modalEl.showModal();
+  return new Promise((resolve) => {
+    let choice = "";
+    modalEl.querySelectorAll("button[value]").forEach((button) => {
+      button.addEventListener("click", () => {
+        choice = button.value;
+      });
+    });
+    modalEl.addEventListener("close", () => {
+      const value = choice || modalEl.returnValue;
+      if (value === "email") emailBackup();
+      else markBackupReminded();
+      resolve(value);
+    }, { once: true });
+  });
 }
 
 function googleEmail(value) {
@@ -5692,6 +5801,15 @@ async function onClick(event) {
     const next = TOOL_TABS.some(([id]) => id === target.dataset.tab) ? target.dataset.tab : "picker";
     if (tools.open !== next) {
       tools.open = next;
+      render();
+    }
+    return;
+  }
+  if (action === "set-daily" && course) {
+    const count = Number(target.dataset.count);
+    if (count >= 0 && count <= 5 && course.dailyTarget !== count) {
+      course.dailyTarget = count;
+      persist();
       render();
     }
     return;
@@ -6491,6 +6609,21 @@ function onChange(event) {
     } else {
       localStorage.setItem(GUIDE_KEY, "1");
     }
+    return;
+  }
+  if (target.id === "backup-remind" || target.id === "backup-remind-days") {
+    const field = document.getElementById("backup-remind-days");
+    const days = Math.min(365, Math.max(1, Number(field?.value) || 7));
+    if (field) field.value = String(days);
+    if (target.id === "backup-remind" && target.checked) {
+      localStorage.setItem(BACKUP_REMIND_KEY, String(days));
+      if (!localStorage.getItem(BACKUP_REMIND_LAST_KEY)) markBackupReminded();
+    } else if (target.id === "backup-remind") {
+      localStorage.removeItem(BACKUP_REMIND_KEY);
+    } else if (document.getElementById("backup-remind")?.checked) {
+      localStorage.setItem(BACKUP_REMIND_KEY, String(days));
+    }
+    if (target.id === "backup-remind") render();
     return;
   }
   const route = parseRoute();
@@ -7308,7 +7441,10 @@ function start() {
   if (returningFromGoogle) ui.setupOpen = { google: true };
   render();
   if (!guideHidden() && !returningFromGoogle && parseRoute().name !== "signin") requestAnimationFrame(() => showGuide(0));
-  else guideSettled = true;
+  else {
+    guideSettled = true;
+    maybeRemindBackup();
+  }
   resumeGoogle();
 }
 

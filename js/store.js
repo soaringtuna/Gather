@@ -148,6 +148,7 @@ export function normalizeCourse(raw) {
     period: ["1", "2", "3", "4", "5"].includes(String(raw?.period || "")) ? String(raw.period) : "",
     sample: Boolean(raw?.sample),
     ...seatGrid(raw, students.length),
+    dailyTarget: Number.isInteger(Number(raw?.dailyTarget)) && Number(raw.dailyTarget) > 0 ? Math.min(5, Number(raw.dailyTarget)) : 0,
     weeklyTarget: Number.isInteger(Number(raw?.weeklyTarget)) && Number(raw.weeklyTarget) > 0 ? Math.min(5, Number(raw.weeklyTarget)) : 0,
     weekStart: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.weekStart || "")) ? String(raw.weekStart) : "",
     weekStartManual: Boolean(raw?.weekStartManual),

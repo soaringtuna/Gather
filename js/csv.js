@@ -10,6 +10,7 @@ const COLUMNS = [
   "sample",
   "seatColumns",
   "seatRows",
+  "dailyTarget",
   "weeklyTarget",
   "weekStart",
   "studentId",
@@ -105,6 +106,7 @@ export function stateToCsv(state) {
       seatColumns: course.seatColumns || 6,
       seatColumnsSet: course.seatColumnsSet ? "1" : "",
       seatRows: course.seatRows || "",
+      dailyTarget: course.dailyTarget || "",
       weeklyTarget: course.weeklyTarget || "",
       weekStart: course.weekStart || "",
       weekStartManual: course.weekStartManual ? "1" : "",
@@ -306,6 +308,7 @@ export function stateFromCsv(text) {
         sample: false,
         seatColumns: 6,
         seatRows: "",
+        dailyTarget: "",
         weeklyTarget: "",
         weekStart: "",
         students: [],
@@ -339,6 +342,7 @@ export function stateFromCsv(text) {
       course.seatColumns = Number(value(record, "seatColumns")) || 6;
       course.seatRows = Number(value(record, "seatRows")) || "";
       course.seatColumnsSet = value(record, "seatColumnsSet") === "1";
+      course.dailyTarget = Number(value(record, "dailyTarget")) || 0;
       course.weeklyTarget = Number(value(record, "weeklyTarget")) || 0;
       course.weekStart = value(record, "weekStart");
       course.weekStartManual = value(record, "weekStartManual") === "1";
