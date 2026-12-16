@@ -312,7 +312,13 @@ h2 { font-size: 1.05rem; }
 .setup-panel label { color: white; }
 .setup-panel[data-fold="behaviour"] p,
 .setup-panel[data-fold="behaviour"] .sub,
-.setup-panel[data-fold="behaviour"] label { color: #121417; }
+.setup-panel[data-fold="behaviour"] label,
+.setup-panel[data-fold="google"] p,
+.setup-panel[data-fold="google"] label { color: #121417; }
+.setup-tab[data-tab="google"] { flex: 0 0 64px; background: white; }
+.setup-panel[data-fold="google"] { background: white; color: #121417; }
+.setup-tab[data-tab="google"] .setup-tab-icon { display: flex; }
+.setup-tab[data-tab="google"] .setup-tab-icon svg { width: 34px; height: 30px; }
 .setup-panel input,
 .setup-panel select,
 .setup-panel textarea { color: var(--ink); }

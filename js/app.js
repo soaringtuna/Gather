@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=38";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=33";
+} from "./model.js?v=39";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=34";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -140,8 +140,8 @@ const GUIDE_STEPS = [
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Connect a Google account", body: "Sign in with Google when Gather opens. Gather looks for a folder named Gather. That same account and folder are shown in Setup, under Settings, in Google Drive Setup.", page: "setup", fold: "google", target: "#google-account-email" },
-  { title: "Choose a Drive folder", body: "After you are signed in, open Settings and Google Drive Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
+  { title: "Connect a Google account", body: "Sign in with Google when Gather opens. Gather looks for a folder named Gather. That same account and folder are shown in Setup, on the Google Drive tab.", page: "setup", fold: "google", target: "#google-account-email" },
+  { title: "Choose a Drive folder", body: "After you are signed in, open the Google Drive tab in Setup. Gather looks for a folder named Gather. If it does not have one yet, it asks to create that folder in My Drive, or you can choose an existing folder.", page: "setup", fold: "google", target: "#google-folder-name" },
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Choose 1 to 5 observations per student for the week. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
@@ -1676,9 +1676,11 @@ const SETUP_TABS = [
   ["skills", "Learning Skills"],
   ["behaviour", "Behaviour"],
   ["settings", "Settings"],
+  ["google", "Google Drive"],
 ];
 
 function setupTabIcon(id) {
+  if (id === "google") return `<span class="setup-tab-icon">${driveIcon()}</span>`;
   const paths = {
     course: "M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z",
     students: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zM8 11c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
@@ -1695,7 +1697,7 @@ function setupTabIcon(id) {
 function activeSetupTab() {
   const opened = SETUP_TABS.find(([id]) => ui.setupOpen[id]);
   if (opened) return opened[0];
-  if (ui.setupOpen.google || ui.setupOpen.backup) return "settings";
+  if (ui.setupOpen.backup) return "settings";
   return SETUP_TABS.some(([id]) => id === ui.setupTab) ? ui.setupTab : "course";
 }
 
@@ -4736,15 +4738,20 @@ function signInLabel() {
   return t(googleSignedIn() ? "Signed In" : "Sign In");
 }
 
-function googlePanel() {
+function googleSetupBody() {
   const signedIn = googleSignedIn();
   const folderName = storedFolder()?.name || "";
   const email = googleAccountEmail();
-  return setupFold("google", `<span class="google-setup-title">${driveIcon()} ${esc(t("GOOGLE DRIVE SETUP"))}</span>`, `<p class="google-account" id="google-account-email">${esc(email || t("Not signed in"))}</p><div class="folder-row google-account-row">
+  return `<p class="google-account" id="google-account-email">${esc(email || t("Not signed in"))}</p>
+      <div class="folder-row google-account-row">
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
-      <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`).replace("<details ", "<details id=\"google-panel\" ");
+      <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`;
+}
+
+function googlePanel() {
+  return setupFold("google", `<span class="google-setup-title">${driveIcon()} ${esc(t("GOOGLE DRIVE SETUP"))}</span>`, googleSetupBody()).replace("<details ", "<details id=\"google-panel\" ");
 }
 
 function backupPanel() {
@@ -4777,7 +4784,8 @@ function renderSetup(course) {
   const tabs = SETUP_TABS.map(([id, label]) => {
     const name = t(label);
     const visible = name === "Comportement" ? "Comporte&shy;ment" : esc(name);
-    return `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" aria-label="${esc(name)}" data-action="setup-tab" data-tab="${id}">${setupTabIcon(id)}<span class="setup-tab-label">${visible}</span></button>`;
+    const labelHtml = id === "google" ? "" : `<span class="setup-tab-label">${visible}</span>`;
+    return `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" aria-label="${esc(name)}" data-action="setup-tab" data-tab="${id}">${setupTabIcon(id)}${labelHtml}</button>`;
   }).join("");
   const coursePanel = setupPanel("course", active, `<form class="form-grid" data-action="save-course">
       ${courseCodeFields(course.code)}
@@ -4817,7 +4825,6 @@ function renderSetup(course) {
       </select>
     </label>
     <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
-    ${googlePanel()}
     ${backupPanel()}`);
   return `<div class="stack">
     <div class="setup-switch">
@@ -4828,6 +4835,7 @@ function renderSetup(course) {
       ${skillPanel}
       ${behaviourPanel}
       ${settingsPanel}
+      ${setupPanel("google", active, googleSetupBody())}
     </div>
   </div>`;
 }
