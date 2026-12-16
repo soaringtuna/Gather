@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=32";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=33";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -716,14 +716,14 @@ function syncNow() {
   autoDriveSync();
 }
 
-async function autoDriveSync({ prompt = false } = {}) {
+async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
   if (driveBusy) {
     driveSyncQueued = true;
     return;
   }
   const announce = announceClassFile;
   announceClassFile = false;
-  if (!db.courses.length) return;
+  if (!db.courses.length && !loadNew) return;
   driveBusy = true;
   let generation = syncGeneration;
   try {
@@ -742,7 +742,12 @@ async function autoDriveSync({ prompt = false } = {}) {
     }
     generation = syncGeneration;
     setSyncStatus("syncing");
-    const savedClasses = await saveClassesToFolder(saved.token, folder.id);
+    const beforeCount = db.courses.length;
+    const savedClasses = await saveClassesToFolder(saved.token, folder.id, { includeNew: loadNew });
+    if (!db.lastCourseId && db.courses[0]) {
+      db.lastCourseId = db.courses[0].id;
+      saveState(db);
+    }
     if (syncGeneration !== generation) {
       setSyncStatus("pending");
       driveSyncQueued = true;
@@ -750,7 +755,7 @@ async function autoDriveSync({ prompt = false } = {}) {
     }
     noteDriveSync();
     setSyncStatus("saved");
-    if (savedClasses.added) render();
+    if (savedClasses.added || db.courses.length !== beforeCount) render();
     if (announce) showToast(t("Class saved to {name}.", { name: folder.name }));
   } catch (error) {
     if (syncGeneration === generation) setSyncStatus("error");
@@ -4737,8 +4742,6 @@ function googleSetupBody() {
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
-      <button type="button" class="ghost full-button google-import" data-action="import-folder-classes">${esc(t("Import Classes"))}</button>
-      <button type="button" class="ghost full-button" data-action="import">${esc(t("Import Class from CSV File"))}</button>
       <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`;
 }
 
@@ -5198,11 +5201,11 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
   return Math.max(0, after - before);
 }
 
-async function saveClassesToFolder(token, folderId, { merge = true } = {}) {
+async function saveClassesToFolder(token, folderId, { merge = true, includeNew = false } = {}) {
   let added = 0;
-  if (merge) added = applyRemoteClasses(await readClassesFromFolder(token, folderId), { includeNew: false });
+  if (merge) added = applyRemoteClasses(await readClassesFromFolder(token, folderId), { includeNew });
   const files = classExports();
-  if (!files.length) throw new Error("There is no class to save.");
+  if (!files.length) return { names: [], added, created: [] };
   const folderName = storedFolder()?.name || "the sync folder";
   const missing = [];
   for (const item of files) {
@@ -5639,7 +5642,7 @@ async function chooseDriveFolder(button) {
     if (!folder) return;
     rememberFolder(folder);
     showToast(t("Google folder set to {name}.", { name: folder.name }));
-    autoDriveSync();
+    autoDriveSync({ loadNew: true });
   } catch (error) {
     showToast(error.message || "The folder could not be opened.");
   } finally {
@@ -5689,24 +5692,12 @@ async function drivePull({ stay = false } = {}) {
       setSyncStatus(before);
       return;
     }
-    let remote = await readClassesFromFolder(saved.token, folder.id);
-    if (!remote.length && (hasKnownClassFiles() || localStorage.getItem("class-record-google-synced-at"))) {
-      remote = await recoverClassFiles(saved.token, folder.id);
+    const remote = await readClassesFromFolder(saved.token, folder.id);
+    const added = applyRemoteClasses(remote, { includeNew: true });
+    if (!db.lastCourseId && db.courses[0]) {
+      db.lastCourseId = db.courses[0].id;
+      saveState(db);
     }
-    const extras = coursesOnlyInFolder(db.courses, remote);
-    let includeNew = true;
-    let newCourses = null;
-    if (extras.length) {
-      const choice = await askImportFolderClasses(extras);
-      if (!choice) {
-        showToast("Sync cancelled.");
-        setSyncStatus(before);
-        return;
-      }
-      includeNew = choice.includeNew;
-      newCourses = choice.courses;
-    }
-    const added = applyRemoteClasses(remote, { includeNew, newCourses });
     const generation = syncGeneration;
     const savedClasses = await saveClassesToFolder(saved.token, folder.id, { merge: false });
     if (syncGeneration !== generation) {
@@ -5716,14 +5707,9 @@ async function drivePull({ stay = false } = {}) {
       setSyncStatus("saved");
     }
     const addedText = added ? ` ${added} new ${added === 1 ? "entry" : "entries"} added.` : "";
-    const importedSome = includeNew && newCourses && newCourses.length < extras.length;
     const message = !remote.length
       ? savedClassMessage(savedClasses.names, folder.name)
-      : importedSome
-        ? `Imported ${newCourses.length} ${newCourses.length === 1 ? "class" : "classes"} from ${folder.name} and synced the classes on this device.${addedText}`
-        : includeNew
-          ? `Synced ${savedClasses.names.length} ${savedClasses.names.length === 1 ? "class" : "classes"} from ${folder.name}.${addedText || " Everything in the folder is already on this device."}`
-          : `Synced the classes on this device with ${folder.name}.${addedText}`;
+      : `Synced ${savedClasses.names.length} ${savedClasses.names.length === 1 ? "class" : "classes"} from ${folder.name}.${addedText || " Everything in the folder is already on this device."}`;
     showToast(message);
     const place = stay ? window.scrollY : 0;
     render();

@@ -1,9 +1,9 @@
 const CLIENT_ID = "648436035100-aicrildqc4nhu4sopsb51j2mcsiueb2m.apps.googleusercontent.com";
 const API_KEY = "AIzaSyDpSdju5nqiZhFg55rTYfR-eTBlP9ZaZ0o";
 const APP_ID = "648436035100";
-const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
+const DRIVE = "https://www.googleapis.com/auth/drive";
 const IDENTITY = "openid email profile";
-const FOLDER_SCOPE = `${IDENTITY} ${DRIVE_FILE}`;
+const FOLDER_SCOPE = `${IDENTITY} ${DRIVE}`;
 const RETURN_PAGE = "/google-return.html";
 const PENDING_KEY = "class-record-google-pending";
 const RETURN_KEY = "class-record-google-return";
@@ -249,7 +249,7 @@ function refreshScope(scope) {
 }
 
 export function canListDrive(scope = "") {
-  return String(scope || "").split(/\s+/).includes(DRIVE_FILE);
+  return String(scope || "").split(/\s+/).includes(DRIVE);
 }
 
 export function beginDriveFolder(pending = "folder") {
