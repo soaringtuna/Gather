@@ -1824,6 +1824,13 @@ body.is-report-print .report-root { display: block; }
 #modal.photo-view .entry-photo { max-height: min(70vh, 640px); margin-top: 0; }
 #modal form { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 #modal menu { display: flex; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; }
+#modal.drive-folder .folder-path { margin: 0; font-weight: 700; }
+#modal.drive-folder .folder-list { display: flex; flex-direction: column; gap: 6px; max-height: min(320px, 46vh); overflow: auto; }
+#modal.drive-folder .folder-list p { margin: 0; }
+#modal.drive-folder .folder-heading { margin-top: 8px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+#modal.drive-folder .folder-list button { text-align: left; background: white; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 8px 12px; font-weight: 650; }
+#modal.drive-folder menu { flex-wrap: wrap; }
+#modal.drive-folder menu button { min-height: 44px; }
 #modal menu.stack-menu { flex-direction: column; align-items: stretch; }
 #modal menu.stack-menu button { width: 100%; text-align: center; }
 #modal.guide-dialog {

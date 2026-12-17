@@ -362,6 +362,52 @@ function folderParent(parentId) {
   return String(parentId || "root").replace(/'/g, "");
 }
 
+export async function listFolderChoices(token, parentId = "root", driveId = "") {
+  const parent = folderParent(parentId);
+  const folders = [];
+  let pageToken = "";
+  do {
+    const url = new URL("https://www.googleapis.com/drive/v3/files");
+    url.searchParams.set("q", `mimeType = 'application/vnd.google-apps.folder' and '${parent}' in parents and trashed = false`);
+    url.searchParams.set("fields", "nextPageToken,files(id,name)");
+    url.searchParams.set("pageSize", "100");
+    url.searchParams.set("orderBy", "name");
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
+    if (driveId) {
+      url.searchParams.set("corpora", "drive");
+      url.searchParams.set("driveId", driveId);
+    } else {
+      url.searchParams.set("corpora", "user");
+      url.searchParams.set("spaces", "drive");
+    }
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw await driveFailure(response, "The folders could not be read.");
+    const body = await response.json();
+    for (const file of body.files || []) {
+      if (file?.id) folders.push({ id: file.id, name: file.name || "Folder" });
+    }
+    pageToken = body.nextPageToken || "";
+  } while (pageToken);
+  const drives = [];
+  if (parent === "root" && !driveId) {
+    const url = new URL("https://www.googleapis.com/drive/v3/drives");
+    url.searchParams.set("pageSize", "100");
+    url.searchParams.set("fields", "drives(id,name)");
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (response.ok) {
+      for (const drive of (await response.json()).drives || []) {
+        if (drive?.id) drives.push({ id: drive.id, name: drive.name || "Shared drive" });
+      }
+    }
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  folders.sort(byName);
+  drives.sort(byName);
+  return { folders, drives };
+}
+
 export function pickDriveFolder(token) {
   return prepareGoogle().then(() => new Promise((resolve, reject) => {
     const pickerApi = window.google?.picker;
@@ -467,6 +513,8 @@ async function listDriveFiles(token, q) {
     url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,trashed,parents,appProperties)");
     url.searchParams.set("pageSize", "100");
     url.searchParams.set("spaces", "drive");
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw await driveFailure(response, "The class files could not be read.");
@@ -486,7 +534,7 @@ async function listDriveFilesSoft(token, q) {
 }
 
 async function readCsvMeta(token, fileId) {
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,trashed,parents,appProperties`, {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,trashed,parents,appProperties&supportsAllDrives=true`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (response.status === 404) {
@@ -504,7 +552,7 @@ async function readCsvMeta(token, fileId) {
 }
 
 async function markClassFile(token, fileId) {
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -582,6 +630,7 @@ async function ensureFileInFolder(token, file, folderId) {
   const remove = parents.filter((id) => id && id !== parent);
   if (remove.length) url.searchParams.set("removeParents", remove.join(","));
   url.searchParams.set("fields", "id,name,mimeType,trashed,parents");
+  url.searchParams.set("supportsAllDrives", "true");
   const response = await fetch(url, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}` },
@@ -613,8 +662,8 @@ async function uploadCsv(token, folderId, name, csv) {
     : { name, parents: [folderId], appProperties: CLASS_MARK };
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: text/csv\r\n\r\n${csv}\r\n--${boundary}--`;
   const url = existing
-    ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&fields=id,parents`
-    : "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,parents";
+    ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&fields=id,parents&supportsAllDrives=true`
+    : "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,parents&supportsAllDrives=true";
   const saved = await fetch(url, {
     method: existing ? "PATCH" : "POST",
     headers: {
@@ -654,7 +703,7 @@ export async function uploadToFolder(token, folderId, name, csv) {
 export async function trashClassCsv(token, folderId, name) {
   const file = await findCsvByName(token, folderId, name);
   if (!file?.id) return false;
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}`, {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?supportsAllDrives=true`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -747,9 +796,9 @@ export function pickClassCsvFiles(token, folderId = "", title = "Choose class CS
 
 export async function downloadDriveFile(token, fileId) {
   const headers = { Authorization: `Bearer ${token}` };
-  const media = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, { headers });
+  const media = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, { headers });
   if (media.ok) return media.text();
-  const exported = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv`, { headers });
+  const exported = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv&supportsAllDrives=true`, { headers });
   if (exported.ok) return exported.text();
   if (!media.ok) throw await driveFailure(media, "The class files could not be read.");
   throw await driveFailure(exported, "The class files could not be read.");

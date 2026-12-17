@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, confirmGoogleAccess, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=36";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, confirmGoogleAccess, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, listFolderChoices, pickClassCsvFiles, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=37";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=56";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=51";
+} from "./model.js?v=57";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=52";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -5643,6 +5643,57 @@ function refreshGoogleFields() {
   if (signOut) signOut.disabled = !signedIn;
 }
 
+function askDriveFolder(token) {
+  const stack = [{ id: "root", name: t("My Drive"), driveId: "" }];
+  let request = 0;
+  modalEl.classList.add("drive-folder");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
+  const paint = async () => {
+    const here = stack[stack.length - 1];
+    const ticket = ++request;
+    modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Choose Folder"))}</h2><p class="folder-path">${esc(stack.map((item) => item.name).join(" / "))}</p><div class="folder-list"><p>${esc(t("Loading folders."))}</p></div><menu><button class="ghost" type="button" data-folder-back ${stack.length > 1 ? "" : "hidden"}>${esc(t("Back"))}</button><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Use This Folder"))}</button></menu></form>`;
+    if (!modalEl.open) modalEl.showModal();
+    try {
+      const choice = await listFolderChoices(token, here.id, here.driveId);
+      if (ticket !== request || !modalEl.open) return;
+      const buttons = [
+        ...choice.folders.map((folder) => `<button type="button" data-open-folder="${esc(folder.id)}" data-folder-name="${esc(folder.name)}">${esc(folder.name)}</button>`),
+      ];
+      const shared = choice.drives.map((drive) => `<button type="button" data-open-drive="${esc(drive.id)}" data-folder-name="${esc(drive.name)}">${esc(drive.name)}</button>`);
+      const list = modalEl.querySelector(".folder-list");
+      if (!list) return;
+      list.innerHTML = `${buttons.join("") || `<p>${esc(t("No folders in this folder."))}</p>`}${shared.length ? `<p class="folder-heading">${esc(t("Shared drives"))}</p>${shared.join("")}` : ""}`;
+    } catch (error) {
+      if (ticket !== request || !modalEl.open) return;
+      const list = modalEl.querySelector(".folder-list");
+      if (list) list.innerHTML = `<p>${esc(t(error.message || "The folders could not be read."))}</p>`;
+    }
+  };
+  const onClick = (event) => {
+    const open = event.target.closest?.("[data-open-folder], [data-open-drive]");
+    if (open) {
+      const driveId = open.dataset.openDrive ? open.dataset.openDrive : stack[stack.length - 1].driveId;
+      stack.push({ id: open.dataset.openDrive || open.dataset.openFolder, name: open.dataset.folderName || "Folder", driveId });
+      paint();
+      return;
+    }
+    if (event.target.closest?.("[data-folder-back]") && stack.length > 1) {
+      stack.pop();
+      paint();
+    }
+  };
+  modalEl.addEventListener("click", onClick);
+  paint();
+  return new Promise((resolve) => {
+    modalEl.addEventListener("close", () => {
+      modalEl.removeEventListener("click", onClick);
+      modalEl.classList.remove("drive-folder");
+      const here = stack[stack.length - 1];
+      resolve(modalEl.returnValue === "ok" && here?.id ? { id: here.id, name: here.name } : null);
+    }, { once: true });
+  });
+}
+
 async function chooseDriveFolder(button) {
   if (!googleSignedIn()) {
     showToast("Sign in first.");
@@ -5657,7 +5708,7 @@ async function chooseDriveFolder(button) {
       showToast("Sign in first.");
       return;
     }
-    const folder = await pickDriveFolder(saved.token);
+    const folder = await askDriveFolder(saved.token);
     if (!folder) return;
     rememberFolder(folder);
     showToast(t("Google folder set to {name}.", { name: folder.name }));
