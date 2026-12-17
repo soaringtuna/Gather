@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=33";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, confirmGoogleAccess, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=35";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {
@@ -4735,7 +4735,7 @@ function signInLabel() {
 
 function googleSetupBody() {
   const signedIn = googleSignedIn();
-  const folderName = storedFolder()?.name || "";
+  const folderName = signedIn ? (storedFolder()?.name || "") : "";
   const email = googleAccountEmail();
   return `<p class="google-account" id="google-account-email">${esc(email || t("Not signed in"))}</p>
       <div class="folder-row google-account-row">
@@ -5513,8 +5513,9 @@ function storedFolder() {
 function showFolderChoice(name) {
   const button = document.getElementById("google-folder-name");
   if (!button) return;
-  button.textContent = name || "Choose Folder";
-  button.classList.toggle("is-empty", !name);
+  const visible = googleSignedIn() ? name : "";
+  button.textContent = visible || t("Choose Folder");
+  button.classList.toggle("is-empty", !visible);
 }
 
 function rememberFolder(folder) {
@@ -5610,12 +5611,30 @@ function offerGatherFolder() {
   return gatherOffer;
 }
 
+let googleAccessCheck = null;
+
+function checkGoogleAccess({ redirectNow = false } = {}) {
+  if (!storedGoogleToken()) {
+    refreshGoogleFields();
+    if (googleAccountEmail()) {
+      const visible = document.visibilityState === "visible";
+      restoreGoogleSession({ redirect: visible, force: redirectNow && visible }).finally(() => refreshGoogleFields());
+    }
+    return;
+  }
+  if (googleAccessCheck) return;
+  googleAccessCheck = confirmGoogleAccess().catch(() => false).finally(() => {
+    googleAccessCheck = null;
+    refreshGoogleFields();
+  });
+}
+
 function refreshGoogleFields() {
   const signIn = document.getElementById("google-sign-in-label");
   const signedIn = googleSignedIn();
   const account = document.getElementById("google-account-email");
-  if (account) account.textContent = googleAccountEmail() || t("Not signed in");
-  showFolderChoice(storedFolder()?.name || "");
+  if (account) account.textContent = signedIn ? (googleAccountEmail() || t("Not signed in")) : t("Not signed in");
+  showFolderChoice(signedIn ? (storedFolder()?.name || "") : "");
   if (signIn) {
     signIn.textContent = signInLabel();
     signIn.closest("button")?.classList.toggle("is-signed-in", signedIn);
@@ -7583,15 +7602,22 @@ function start() {
   window.addEventListener("google-access-ready", () => refreshGoogleFields());
   window.addEventListener("google-signin-refresh", () => showToast("Refreshing Google sign-in."));
   window.addEventListener("google-access-ended", () => {
-    restoreGoogleSession().finally(() => refreshGoogleFields());
+    refreshGoogleFields();
+    restoreGoogleSession({ redirect: document.visibilityState === "visible" }).finally(() => refreshGoogleFields());
   });
   window.addEventListener("hashchange", () => render());
   window.addEventListener("resize", () => requestAnimationFrame(fitSeatTiles));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    refreshGoogleFields();
+    checkGoogleAccess({ redirectNow: true });
     if (syncStatus === "pending") scheduleDriveSync();
     tickHallWatch();
   });
+  setInterval(() => {
+    refreshGoogleFields();
+    checkGoogleAccess();
+  }, 20000);
   const returningFromGoogle = googleAuthReturning();
   restoreSetupTab();
   render();
@@ -7608,7 +7634,7 @@ async function resumeGoogle() {
   if (picked?.folder) rememberFolder(picked.folder);
   const result = await takeGoogleResult();
   const silent = result?.pending === "silent";
-  if (silent) showToast("Refreshing Google sign-in.");
+  if (silent && result?.token) showToast("Refreshing Google sign-in.");
   if (result?.email) rememberGoogleAccount(googleEmail(result.email) || result.email);
   if (result?.error && !silent) showToast(result.error);
   if (result && !silent) showGoogleSetupAfterSignIn();

@@ -176,6 +176,22 @@ export function storedGoogleToken() {
   return saved;
 }
 
+export async function confirmGoogleAccess() {
+  const saved = storedGoogleToken();
+  if (!saved?.token) {
+    if (readAccessRecord()?.token) markAccessExpired();
+    return false;
+  }
+  const response = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: `Bearer ${saved.token}` },
+  });
+  if (response.status === 401) {
+    markAccessExpired();
+    return false;
+  }
+  return response.ok;
+}
+
 function loadGsi() {
   return loadScript("https://accounts.google.com/gsi/client");
 }
@@ -214,28 +230,49 @@ function silentToken(scope, email) {
     });
     setTimeout(() => finish(null), 8000);
     try {
-      client.requestAccessToken({ prompt: "" });
+      client.requestAccessToken({ prompt: "none" });
     } catch {
       finish(null);
     }
   }));
 }
 
-export function restoreGoogleSession({ redirect = false } = {}) {
+let restoreWantRedirect = false;
+let restoreForce = false;
+
+function silentRedirectAllowed(force) {
+  if (sessionStorage.getItem(PENDING_KEY)) return false;
+  if (document.visibilityState === "hidden") return false;
+  if (document.querySelector("dialog[open]")) return false;
+  if (force) return true;
+  const at = Number(sessionStorage.getItem(SILENT_KEY) || 0);
+  return !at || Date.now() - at > 10 * 60 * 1000;
+}
+
+export function restoreGoogleSession({ redirect = false, force = false } = {}) {
   const current = storedGoogleToken();
   if (current) return Promise.resolve(current);
+  if (redirect) restoreWantRedirect = true;
+  if (force) restoreForce = true;
   if (restorePromise) return restorePromise;
   const previous = readAccessRecord();
   const email = googleAccountEmail();
-  if (!previous && !email) return Promise.resolve(null);
-  noteGoogleRefresh();
+  if (!previous && !email) {
+    restoreWantRedirect = false;
+    restoreForce = false;
+    return Promise.resolve(null);
+  }
   const scope = refreshScope(previous?.scope);
   restorePromise = silentToken(scope, email).then((saved) => {
     if (saved || scope === IDENTITY) return saved;
     return silentToken(IDENTITY, email);
   }).then((saved) => {
-    if (saved || !redirect || !email || sessionStorage.getItem(SILENT_KEY)) return saved;
-    sessionStorage.setItem(SILENT_KEY, "1");
+    const redirectNow = restoreWantRedirect;
+    const forceNow = restoreForce;
+    restoreWantRedirect = false;
+    restoreForce = false;
+    if (saved || !redirectNow || !email || !silentRedirectAllowed(forceNow)) return saved;
+    sessionStorage.setItem(SILENT_KEY, String(Date.now()));
     redirectFor(scope, "silent", "none");
     return null;
   }).finally(() => {
@@ -533,16 +570,48 @@ export async function classFileInFolder(token, folderId, name) {
   return Boolean(file?.id);
 }
 
+async function ensureFileInFolder(token, file, folderId) {
+  const parent = folderParent(folderId);
+  const parents = file?.parents || [];
+  if (parents.length === 1 && parents[0] === parent) return file;
+  const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}`);
+  url.searchParams.set("addParents", parent);
+  const remove = parents.filter((id) => id && id !== parent);
+  if (remove.length) url.searchParams.set("removeParents", remove.join(","));
+  url.searchParams.set("fields", "id,name,mimeType,trashed,parents");
+  const response = await fetch(url, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw await driveFailure(response, "The CSV file could not be saved in the sync folder.");
+  return response.json();
+}
+
+async function rememberedFileOutsideFolder(token, folderId, name) {
+  const parent = folderParent(folderId);
+  const known = knownCsvFiles().find((item) => item.name === name);
+  if (!known) return null;
+  const saved = await readCsvMeta(token, known.id);
+  if (!saved || (saved.parents || []).includes(parent)) return null;
+  return saved;
+}
+
 async function uploadCsv(token, folderId, name, csv) {
-  const existing = await findCsvByName(token, folderId, name);
+  let existing = await findCsvByName(token, folderId, name);
+  if (!existing) {
+    const elsewhere = await rememberedFileOutsideFolder(token, folderId, name);
+    if (elsewhere) existing = await ensureFileInFolder(token, elsewhere, folderId);
+  } else {
+    existing = await ensureFileInFolder(token, existing, folderId);
+  }
   const boundary = `class-record-${Date.now()}`;
   const meta = existing
     ? { name, appProperties: CLASS_MARK }
     : { name, parents: [folderId], appProperties: CLASS_MARK };
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: text/csv\r\n\r\n${csv}\r\n--${boundary}--`;
   const url = existing
-    ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart`
-    : "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart";
+    ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&fields=id,parents`
+    : "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,parents";
   const saved = await fetch(url, {
     method: existing ? "PATCH" : "POST",
     headers: {
@@ -552,7 +621,11 @@ async function uploadCsv(token, folderId, name, csv) {
     body,
   });
   if (!saved.ok) throw await driveFailure(saved);
-  const savedFile = await saved.json();
+  let savedFile = await saved.json();
+  const parent = folderParent(folderId);
+  if (savedFile?.id && !(savedFile.parents || []).includes(parent)) {
+    savedFile = await ensureFileInFolder(token, { ...savedFile, parents: savedFile.parents || [] }, folderId);
+  }
   const id = savedFile?.id || existing?.id;
   if (id) rememberCsvFiles([{ id, name }]);
 }
