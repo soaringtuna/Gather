@@ -1,6 +1,6 @@
 import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=33";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, pickClassCsvFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=34";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
 import {

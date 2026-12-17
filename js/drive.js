@@ -13,8 +13,59 @@ const ERROR_KEY = "class-record-google-error";
 const ID_KEY = "class-record-google-id";
 const SILENT_KEY = "class-record-google-silent";
 const QUIET_GOOGLE_ERRORS = new Set(["login_required", "interaction_required", "consent_required", "immediate_failed"]);
+const SERVER_HEADERS = { "X-Requested-With": "gather" };
 let refreshTimer = 0;
 let restorePromise = null;
+let serverMode = null;
+let serverModePromise = null;
+
+function serverAuthEnabled() {
+  if (!serverModePromise) {
+    serverModePromise = fetch("/api/google/config", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { enabled: false }))
+      .catch(() => ({ enabled: false }))
+      .then((config) => {
+        serverMode = Boolean(config.enabled);
+        return serverMode;
+      });
+  }
+  return serverModePromise;
+}
+
+serverAuthEnabled();
+
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function serverToken() {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch("/api/google/token", {
+        method: "POST",
+        headers: SERVER_HEADERS,
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (response.ok) {
+        const body = await response.json();
+        if (!body.access_token) return null;
+        const saved = {
+          token: body.access_token,
+          scope: body.scope || IDENTITY,
+          expires: Date.now() + (Number(body.expires_in) || 3600) * 1000,
+        };
+        writeAccess(saved);
+        return saved;
+      }
+      if (response.status < 500) return null;
+    } catch {
+      /* offline or server restarting: try once more */
+    }
+    if (attempt === 0) await pause(1500);
+  }
+  return null;
+}
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -61,20 +112,25 @@ export function prepareGoogle() {
   }));
 }
 
-function redirectFor(scope, pending, prompt, incremental = true) {
+async function redirectFor(scope, pending, prompt, incremental = true) {
+  const server = await serverAuthEnabled();
   sessionStorage.setItem(PENDING_KEY, pending);
   sessionStorage.setItem(RETURN_KEY, `${location.pathname}${location.search}${location.hash}`);
-  const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  url.searchParams.set("client_id", CLIENT_ID);
-  url.searchParams.set("redirect_uri", location.origin + RETURN_PAGE);
-  url.searchParams.set("response_type", "token");
+  const url = server
+    ? new URL("/api/google/start", location.origin)
+    : new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  if (!server) {
+    url.searchParams.set("client_id", CLIENT_ID);
+    url.searchParams.set("redirect_uri", location.origin + RETURN_PAGE);
+    url.searchParams.set("response_type", "token");
+  }
   url.searchParams.set("scope", scope);
-  url.searchParams.set("include_granted_scopes", incremental ? "true" : "false");
+  if (server) url.searchParams.set("incremental", incremental ? "1" : "0");
+  else url.searchParams.set("include_granted_scopes", incremental ? "true" : "false");
   const email = googleAccountEmail();
   if (email) url.searchParams.set("login_hint", email);
   if (prompt) url.searchParams.set("prompt", prompt);
   location.assign(url);
-  return Promise.resolve();
 }
 
 export function beginGoogleSignIn() {
@@ -86,6 +142,7 @@ export function beginGoogleSignIn() {
 export function signOutGoogle() {
   const saved = readAccessRecord();
   clearTimeout(refreshTimer);
+  fetch("/api/google/logout", { method: "POST", headers: SERVER_HEADERS, credentials: "same-origin", keepalive: true }).catch(() => {});
   localStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(ACCOUNT_KEY);
@@ -150,6 +207,7 @@ function markAccessExpired() {
 }
 
 function noteGoogleRefresh() {
+  if (serverMode) return;
   window.dispatchEvent(new Event("google-signin-refresh"));
 }
 
@@ -180,7 +238,15 @@ function loadGsi() {
   return loadScript("https://accounts.google.com/gsi/client");
 }
 
-function silentToken(scope, email) {
+async function silentToken(scope, email) {
+  if (await serverAuthEnabled()) {
+    const saved = await serverToken();
+    if (saved) return saved;
+  }
+  return browserSilentToken(scope, email);
+}
+
+function browserSilentToken(scope, email) {
   return loadGsi().then(() => new Promise((resolve) => {
     if (!window.google?.accounts?.oauth2) {
       resolve(null);
@@ -243,6 +309,15 @@ export function restoreGoogleSession({ redirect = false } = {}) {
   });
   return restorePromise;
 }
+
+function refreshWhenBack() {
+  if (!serverMode || document.visibilityState === "hidden") return;
+  const saved = readAccessRecord();
+  if (saved?.token && saved.expires < Date.now() + 15000) restoreGoogleSession();
+}
+
+document.addEventListener("visibilitychange", refreshWhenBack);
+window.addEventListener("online", refreshWhenBack);
 
 function refreshScope(scope) {
   return canListDrive(scope) ? FOLDER_SCOPE : IDENTITY;

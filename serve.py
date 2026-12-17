@@ -7,14 +7,20 @@ Courses that are not in a PDF are read from the curriculum website. A focus
 course such as TGJ1O uses the expectations of the course it is based on.
 """
 
+import base64
+import hashlib
+import hmac
 import html
 import io
 import json
 import os
 import re
+import secrets
 import threading
 import warnings
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
@@ -26,6 +32,18 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/
 CODE_RE = re.compile(r"^[A-Z]{3}[1-4][A-Z0-9]$")
 EXP_SPLIT = re.compile(r"(?<![A-Za-z0-9.])([A-Z]\d{1,2}(?:\.\d{1,2})?)\.?\s+(?=[a-z])")
 PORT = int(os.environ.get("PORT", "8765"))
+
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "648436035100-aicrildqc4nhu4sopsb51j2mcsiueb2m.apps.googleusercontent.com")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+GOOGLE_SCOPES = {"openid", "email", "profile", "https://www.googleapis.com/auth/drive"}
+GOOGLE_PROMPTS = {"none", "consent", "select_account"}
+SESSION_COOKIE = "gather_google_session"
+STATE_COOKIE = "gather_google_state"
+SESSION_MAX_AGE = 400 * 24 * 3600
+COOKIE_PATH = "/api/google"
 
 _lock = threading.Lock()
 _documents = {}
@@ -570,6 +588,48 @@ def document_for_code(code, depth=0):
     return payload
 
 
+def google_enabled():
+    return bool(GOOGLE_CLIENT_SECRET)
+
+
+def session_cipher():
+    from cryptography.fernet import Fernet
+
+    secret = os.environ.get("SESSION_SECRET") or f"gather-session:{GOOGLE_CLIENT_SECRET}"
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
+
+
+def seal_refresh_token(token):
+    return session_cipher().encrypt(token.encode()).decode()
+
+
+def open_refresh_token(value):
+    from cryptography.fernet import InvalidToken
+
+    try:
+        return session_cipher().decrypt(value.encode()).decode()
+    except (InvalidToken, ValueError):
+        return ""
+
+
+def google_post(url, fields):
+    body = urlencode(fields).encode()
+    request = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": UA})
+    try:
+        with urlopen(request, timeout=20) as response:
+            return response.status, json.load(response)
+    except HTTPError as error:
+        try:
+            return error.code, json.load(error)
+        except Exception:
+            return error.code, {}
+
+
+def clean_scope(value):
+    wanted = [part for part in (value or "").split() if part in GOOGLE_SCOPES]
+    return " ".join(dict.fromkeys(wanted)) or "openid email profile"
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
@@ -579,8 +639,170 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def cookie(self, name):
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return ""
+        morsel = jar.get(name)
+        return morsel.value if morsel else ""
+
+    def is_https(self):
+        base = os.environ.get("PUBLIC_URL", "")
+        if base:
+            return base.startswith("https://")
+        return self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https"
+
+    def public_base(self):
+        base = os.environ.get("PUBLIC_URL", "").rstrip("/")
+        if base:
+            return base
+        scheme = "https" if self.is_https() else "http"
+        return f"{scheme}://{self.headers.get('Host', f'127.0.0.1:{PORT}')}"
+
+    def cookie_header(self, name, value, max_age):
+        parts = [f"{name}={value}", f"Path={COOKIE_PATH}", f"Max-Age={max_age}", "HttpOnly", "SameSite=Lax"]
+        if self.is_https():
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def send_json(self, status, payload, cookies=()):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        for value in cookies:
+            self.send_header("Set-Cookie", value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_redirect(self, location, cookies=()):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        for value in cookies:
+            self.send_header("Set-Cookie", value)
+        self.end_headers()
+
+    def return_to_app(self, fields, cookies=()):
+        self.send_redirect(f"/google-return.html#{urlencode(fields)}", cookies)
+
+    def google_start(self, query):
+        if not google_enabled():
+            return self.send_json(404, {"error": "disabled"})
+        scope = clean_scope((query.get("scope") or [""])[0])
+        prompts = [part for part in (query.get("prompt") or [""])[0].split() if part in GOOGLE_PROMPTS]
+        has_session = bool(open_refresh_token(self.cookie(SESSION_COOKIE)))
+        if "none" not in prompts and not has_session and "consent" not in prompts:
+            prompts.append("consent")
+        state = secrets.token_urlsafe(24)
+        params = {
+            "client_id": GOOGLE_CLIENT_ID,
+            "redirect_uri": f"{self.public_base()}/api/google/callback",
+            "response_type": "code",
+            "scope": scope,
+            "access_type": "offline",
+            "include_granted_scopes": "false" if (query.get("incremental") or ["1"])[0] == "0" else "true",
+            "state": state,
+        }
+        hint = (query.get("login_hint") or [""])[0].strip()
+        if hint and len(hint) < 255:
+            params["login_hint"] = hint
+        if prompts:
+            params["prompt"] = " ".join(dict.fromkeys(prompts))
+        self.send_redirect(f"{GOOGLE_AUTH_URL}?{urlencode(params)}", [self.cookie_header(STATE_COOKIE, state, 600)])
+
+    def google_callback(self, query):
+        if not google_enabled():
+            return self.send_json(404, {"error": "disabled"})
+        clear_state = self.cookie_header(STATE_COOKIE, "", 0)
+        expected = self.cookie(STATE_COOKIE)
+        given = (query.get("state") or [""])[0]
+        error = (query.get("error") or [""])[0]
+        if not expected or not hmac.compare_digest(expected, given):
+            return self.return_to_app({"error": "invalid_state"})
+        if error:
+            return self.return_to_app({"error": error}, [clear_state])
+        code = (query.get("code") or [""])[0]
+        if not code:
+            return self.return_to_app({"error": "missing_code"}, [clear_state])
+        try:
+            status, tokens = google_post(GOOGLE_TOKEN_URL, {
+                "code": code,
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "redirect_uri": f"{self.public_base()}/api/google/callback",
+                "grant_type": "authorization_code",
+            })
+        except Exception:
+            return self.return_to_app({"error": "token_unreachable"}, [clear_state])
+        if status != 200 or not tokens.get("access_token"):
+            return self.return_to_app({"error": tokens.get("error") or "token_failed"}, [clear_state])
+        cookies = [clear_state]
+        if tokens.get("refresh_token"):
+            cookies.append(self.cookie_header(SESSION_COOKIE, seal_refresh_token(tokens["refresh_token"]), SESSION_MAX_AGE))
+        fields = {
+            "access_token": tokens["access_token"],
+            "expires_in": tokens.get("expires_in", 3600),
+            "scope": tokens.get("scope", ""),
+        }
+        if tokens.get("id_token"):
+            fields["id_token"] = tokens["id_token"]
+        self.return_to_app(fields, cookies)
+
+    def google_token(self):
+        refresh = open_refresh_token(self.cookie(SESSION_COOKIE))
+        if not refresh:
+            return self.send_json(401, {"error": "no_session"})
+        try:
+            status, tokens = google_post(GOOGLE_TOKEN_URL, {
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "refresh_token": refresh,
+                "grant_type": "refresh_token",
+            })
+        except Exception:
+            return self.send_json(502, {"error": "unreachable"})
+        if status == 200 and tokens.get("access_token"):
+            return self.send_json(200, {
+                "access_token": tokens["access_token"],
+                "expires_in": tokens.get("expires_in", 3600),
+                "scope": tokens.get("scope", ""),
+            })
+        if tokens.get("error") == "invalid_grant":
+            return self.send_json(401, {"error": "session_ended"}, [self.cookie_header(SESSION_COOKIE, "", 0)])
+        return self.send_json(502, {"error": "refresh_failed"})
+
+    def google_logout(self):
+        refresh = open_refresh_token(self.cookie(SESSION_COOKIE))
+        if refresh:
+            try:
+                google_post(GOOGLE_REVOKE_URL, {"token": refresh})
+            except Exception:
+                pass
+        self.send_json(200, {"ok": True}, [self.cookie_header(SESSION_COOKIE, "", 0)])
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if not parsed.path.startswith("/api/google/") or self.headers.get("X-Requested-With") != "gather":
+            return self.send_json(403, {"error": "forbidden"})
+        if not google_enabled():
+            return self.send_json(404, {"error": "disabled"})
+        if parsed.path == "/api/google/token":
+            return self.google_token()
+        if parsed.path == "/api/google/logout":
+            return self.google_logout()
+        self.send_json(404, {"error": "not_found"})
+
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/api/google/config":
+            return self.send_json(200, {"enabled": google_enabled()})
+        if parsed.path == "/api/google/start":
+            return self.google_start(parse_qs(parsed.query))
+        if parsed.path == "/api/google/callback":
+            return self.google_callback(parse_qs(parsed.query))
         if parsed.path != "/api/curriculum":
             return super().do_GET()
         code = (parse_qs(parsed.query).get("code") or [""])[0].strip().upper()
