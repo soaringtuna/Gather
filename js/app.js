@@ -23,6 +23,7 @@ import {
   uid,
 } from "./model.js?v=58";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=53";
+import { APP_VERSION } from "./version.js?v=1";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1509,7 +1510,7 @@ function render() {
     paint(route, course);
   } catch (error) {
     console.error(error);
-    appEl.innerHTML = `${brandBanner()}<main class="main"><h1>${esc(t("Something Went Wrong"))}</h1><p>${esc(error.message)}</p></main>`;
+    appEl.innerHTML = `${brandBanner()}<main class="main"><h1>${esc(t("Something Went Wrong"))}</h1><p>${esc(error.message)}</p>${versionMark()}</main>`;
   }
   if (activeId && active?.tagName !== "SELECT") {
     const next = document.getElementById(activeId);
@@ -1835,6 +1836,7 @@ function shell(route, course, body) {
       ${capturing ? "" : `<div class="topbar">${title}${tabs}</div>`}
       <div id="main" tabindex="-1">${outBar(route)}${body}</div>
       ${legalLinks()}
+      ${versionMark()}
     </div>
   </div>`;
 }
@@ -4839,6 +4841,10 @@ function legalLinks() {
       <span class="legal-bar" aria-hidden="true">|</span>
       <a href="Privacy.html" target="_blank" rel="noopener">${esc(t("Privacy Policy"))}</a>
     </nav>`;
+}
+
+function versionMark() {
+  return `<p class="app-version noprint">${esc(APP_VERSION)}</p>`;
 }
 
 function setupPanel(id, active, body) {
