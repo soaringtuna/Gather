@@ -6,6 +6,8 @@
   </head>
   <body>
     <p>Returning to Gather.</p>
+    <p class="app-version" style="margin:24px 0 0;text-align:center;color:#b0b4ba;font:500 13px/1.3 Arial,sans-serif;"></p>
+    <script type="module">import { APP_VERSION } from "./js/version.js?v=1"; document.querySelector(".app-version").textContent = APP_VERSION;</script>
     <script>
       const hash = new URLSearchParams(location.hash.slice(1));
       const query = new URLSearchParams(location.search);
