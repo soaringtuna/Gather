@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=54";
-import { APP_VERSION } from "./version.js?v=4";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=55";
+import { APP_VERSION } from "./version.js?v=5";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -139,12 +139,61 @@ function codeFromCourseSelect() {
 }
 
 function showToast(message, vars, holdMs = 2200) {
+  toastEl.style.pointerEvents = "none";
   toastEl.textContent = t(message, vars);
   toastEl.dataset.show = "true";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.dataset.show = "false";
   }, holdMs);
+}
+
+let pendingDelete = null;
+let restoredEntries = [];
+
+function showUndoToast() {
+  toastEl.style.pointerEvents = "auto";
+  toastEl.innerHTML = `<span>${esc(t("Entry deleted."))}</span><button type="button" class="toast-undo" data-action="undo-delete-entry">${esc(t("Undo"))}</button>`;
+  toastEl.dataset.show = "true";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.dataset.show = "false";
+    toastEl.style.pointerEvents = "none";
+    pendingDelete = null;
+    scheduleDriveSync();
+  }, 8000);
+}
+
+function rememberRestoredEntry(courseId, entry) {
+  restoredEntries = restoredEntries.filter((item) => item.entry.id !== entry.id);
+  restoredEntries.push({ courseId, entry });
+}
+
+function reapplyRestoredEntries() {
+  if (!restoredEntries.length) return;
+  for (const item of restoredEntries) {
+    const course = courseById(item.courseId);
+    if (!course) continue;
+    course.deletedEntryIds = (course.deletedEntryIds || []).filter((id) => id !== item.entry.id);
+    if (!course.entries.some((entry) => entry.id === item.entry.id)) course.entries.push(item.entry);
+  }
+}
+
+function undoDeletedEntry() {
+  if (!pendingDelete) return;
+  const course = courseById(pendingDelete.courseId);
+  const entry = pendingDelete.entry;
+  pendingDelete = null;
+  clearTimeout(toastTimer);
+  toastEl.dataset.show = "false";
+  toastEl.style.pointerEvents = "none";
+  if (!course) return;
+  course.deletedEntryIds = (course.deletedEntryIds || []).filter((id) => id !== entry.id);
+  if (!course.entries.some((item) => item.id === entry.id)) course.entries.push(entry);
+  rememberRestoredEntry(course.id, entry);
+  persist();
+  showToast("Entry restored.");
+  render();
 }
 
 const GUIDE_KEY = "class-record-guide-hidden";
@@ -730,6 +779,7 @@ function scrollStudentListToTop() {
 
 function scheduleDriveSync() {
   clearTimeout(driveSyncTimer);
+  if (pendingDelete) return;
   driveSyncTimer = setTimeout(() => {
     autoDriveSync();
   }, 700);
@@ -741,6 +791,10 @@ function syncNow() {
 }
 
 async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
+  if (pendingDelete) {
+    driveSyncQueued = true;
+    return;
+  }
   if (driveBusy) {
     driveSyncQueued = true;
     return;
@@ -5352,6 +5406,7 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
   });
   db.backupEmail = email;
   db.ready = ready || db.courses.length > 0;
+  reapplyRestoredEntries();
   saveLocal();
   const after = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
   return Math.max(0, after - before);
@@ -6007,7 +6062,7 @@ async function onClick(event) {
   if (!event.target.closest(".course-search")) closeCourseResults();
   const target = event.target.closest("[data-action]");
   const inQuick = Boolean(ui.quickEntry) && modalEl.contains(target);
-  if (!target || (!appEl.contains(target) && !inQuick)) return;
+  if (!target || (!appEl.contains(target) && !inQuick && !toastEl.contains(target))) return;
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
@@ -6573,12 +6628,25 @@ async function onClick(event) {
     render();
     return;
   }
+  if (action === "undo-delete-entry") {
+    undoDeletedEntry();
+    return;
+  }
   if (action === "delete-entry") {
     const ok = await confirmAction("Delete this entry?");
     if (!ok) return;
-    forgetEntries(course, course.entries.filter((entry) => entry.id === target.dataset.entry));
-    persist();
-    showToast("Entry deleted.");
+    const entry = course.entries.find((item) => item.id === target.dataset.entry);
+    if (!entry) return;
+    if (pendingDelete) {
+      pendingDelete = null;
+      scheduleDriveSync();
+    }
+    pendingDelete = { courseId: course.id, entry: JSON.parse(JSON.stringify(entry)) };
+    forgetEntries(course, [entry]);
+    saveLocal();
+    syncGeneration += 1;
+    setSyncStatus("pending");
+    showUndoToast();
     render();
     return;
   }
@@ -7820,6 +7888,7 @@ function start() {
   modalEl.addEventListener("keydown", onClassSwitchKey);
   modalEl.addEventListener("click", onGuideClick);
   modalEl.addEventListener("change", onGuideChange);
+  toastEl.addEventListener("click", onClick);
   appEl.addEventListener("click", onClick);
   appEl.addEventListener("submit", onSubmit);
   appEl.addEventListener("change", onChange);

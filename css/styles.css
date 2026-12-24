@@ -1838,6 +1838,16 @@ body.is-report-print .report-root { display: block; }
   z-index: 6;
 }
 #toast[data-show="true"] { opacity: 1; }
+#toast .toast-undo {
+  margin-left: 10px;
+  border: 0;
+  background: transparent;
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
 #modal.drive-folder { width: min(520px, calc(100vw - 24px)); }
 .drive-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-weight: 650; }

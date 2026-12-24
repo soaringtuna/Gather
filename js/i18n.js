@@ -465,6 +465,8 @@ const FR = {
   "Behaviour expectation list saved.": "Liste des comportements enregistrée.",
   "Students saved.": "Élèves enregistrés.",
   "Entry deleted.": "Entrée supprimée.",
+  "Undo": "Annuler",
+  "Entry restored.": "Entrée rétablie.",
   "Entries cleared.": "Entrées effacées.",
   "Class entries erased.": "Entrées de la classe effacées.",
   "No entries to clear.": "Aucune entrée à effacer.",
