@@ -869,6 +869,95 @@ export function pickClassCsvFiles(token, folderId = "", title = "Choose class CS
   }));
 }
 
+export async function listChildFolders(token, folderId) {
+  const parent = folderParent(folderId);
+  const files = await listDriveFiles(token, `mimeType = 'application/vnd.google-apps.folder' and '${parent}' in parents and trashed = false`);
+  return files.filter((file) => file?.id).map((file) => ({ id: file.id, name: file.name || "Folder", appProperties: file.appProperties || {} }));
+}
+
+export async function listChildFiles(token, folderId) {
+  const parent = folderParent(folderId);
+  const files = await listDriveFiles(token, `'${parent}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`);
+  return files.filter((file) => file?.id && !file.trashed);
+}
+
+export async function ensureChildFolder(token, parentId, name, appProperties = {}) {
+  const parent = folderParent(parentId);
+  const existing = (await listDriveFiles(token, `name = '${driveQueryName(name)}' and mimeType = 'application/vnd.google-apps.folder' and '${parent}' in parents and trashed = false`))[0];
+  if (existing?.id) return { id: existing.id, name: existing.name || name };
+  const response = await fetch("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name,
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [parentId],
+      appProperties,
+    }),
+  });
+  if (!response.ok) throw await driveFailure(response, "The class folder could not be created.");
+  const file = await response.json();
+  if (!file?.id) throw new Error("The class folder could not be created.");
+  return { id: file.id, name: file.name || name };
+}
+
+export async function renameDriveFile(token, fileId, name) {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) throw await driveFailure(response, "The class folder could not be renamed.");
+}
+
+export async function downloadDriveBytes(token, fileId) {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw await driveFailure(response, "The class files could not be read.");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+export async function uploadDriveBytes(token, folderId, name, bytes, mimeType) {
+  const parent = folderParent(folderId);
+  const existing = (await listDriveFiles(token, `name = '${driveQueryName(name)}' and '${parent}' in parents and trashed = false`))[0];
+  const boundary = `gather-file-${Date.now()}`;
+  const meta = existing ? { name } : { name, parents: [folderId] };
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`;
+  const tail = `\r\n--${boundary}--`;
+  const body = new Blob([head, bytes, tail]);
+  const url = existing
+    ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart&supportsAllDrives=true`
+    : "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true";
+  const response = await fetch(url, {
+    method: existing ? "PATCH" : "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+  if (!response.ok) throw await driveFailure(response, "The class file could not be saved.");
+}
+
+export async function trashDriveFile(token, fileId) {
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ trashed: true }),
+  });
+  if (!response.ok) throw await driveFailure(response, "The class folder could not be deleted from the sync folder.");
+}
+
 export async function downloadDriveFile(token, fileId) {
   const headers = { Authorization: `Bearer ${token}` };
   const media = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, { headers });

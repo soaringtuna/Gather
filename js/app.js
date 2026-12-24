@@ -1,6 +1,7 @@
-import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=24";
+import { classCsvName, classFolderName, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=25";
+import { courseMediaPaths, courseZipBytes, coursesFromZip, inflateCourseMedia, packCourse } from "./classfolder.js?v=1";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, confirmGoogleAccess, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, listFolderChoices, pickClassCsvFiles, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=38";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createGatherFolder, downloadDriveBytes, downloadDriveFile, ensureChildFolder, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listChildFiles, listChildFolders, listCsvFiles, listFolderChoices, pickClassCsvFiles, rememberGoogleAccount, renameDriveFile, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, trashDriveFile, uploadDriveBytes } from "./drive.js?v=39";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=22";
 import {
@@ -22,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=53";
-import { APP_VERSION } from "./version.js?v=1";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=54";
+import { APP_VERSION } from "./version.js?v=2";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -158,7 +159,7 @@ const GUIDE_STEPS = [
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the CSV files", body: "In Setup, open Settings. Turn on Remind me to email a CSV backup, and set how many days between reminders.", page: "setup", fold: "settings", target: "#backup-remind" },
+  { title: "Back up the class zip files", body: "In Setup, open Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "settings", target: "#backup-remind" },
 ];
 
 function guideHidden() {
@@ -649,7 +650,7 @@ function saveLocal() {
   paintDeviceStatus();
   if (!warnedDeviceSave) {
     warnedDeviceSave = true;
-    showToast("This device could not save the latest change. Download a CSV backup.", null, 6000);
+    showToast("This device could not save the latest change. Download a zip backup.", null, 6000);
   }
   return false;
 }
@@ -4744,9 +4745,9 @@ function deviceStatus() {
   if (deviceSaveFailed) {
     return {
       kind: "save",
-      text: t("This device could not save the latest change. Download a CSV backup so the class is not lost."),
+      text: t("This device could not save the latest change. Download a zip backup so the class is not lost."),
       action: "email-backup",
-      label: t("Download CSV"),
+      label: t("Download zip"),
     };
   }
   if (!db.courses.length) return null;
@@ -4831,8 +4832,8 @@ function googlePanel() {
 }
 
 function backupPanel() {
-  return setupFold("backup", t("OFFLINE BACKUP / RESTORE"), `<button type="button" class="ghost full-button csv-action" data-action="import">${esc(t("Import Class from CSV File"))}</button>
-      <button type="button" class="ghost full-button csv-action" data-action="email-backup">${esc(t("Backup Class to CSV File"))}</button>`).replace("<details ", "<details id=\"backup-panel\" ");
+  return setupFold("backup", t("OFFLINE BACKUP / RESTORE"), `<button type="button" class="ghost full-button csv-action" data-action="import">${esc(t("Import Class from Zip File"))}</button>
+      <button type="button" class="ghost full-button csv-action" data-action="email-backup">${esc(t("Backup Class to Zip File"))}</button>`).replace("<details ", "<details id=\"backup-panel\" ");
 }
 
 function legalLinks() {
@@ -4911,8 +4912,8 @@ function renderSetup(course) {
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
       <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `<div class="backup-remind">
-      <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a CSV backup"))}</label>
+  const settingsPanel = setupPanel("settings", active, `${backupPanel()}<div class="backup-remind">
+      <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a zip backup"))}</label>
       <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
     </div>
     <label class="field">${esc(t("Language"))}
@@ -5124,46 +5125,74 @@ function ensureMark(course, studentId) {
   return course.marks[studentId];
 }
 
-function csvNameFor(course) {
+function folderNameFor(course) {
   const used = new Set();
   for (const item of db.courses || []) {
-    let name = classCsvName(item);
-    if (used.has(name)) name = name.replace(/\.csv$/, ` ${String(item.id || "").slice(-4)}.csv`);
+    let name = classFolderName(item);
+    if (used.has(name)) name = `${name} ${String(item.id || "").slice(-4)}`.slice(0, 120);
     used.add(name);
     if (item.id === course.id) return name;
   }
-  return classCsvName(course);
+  return classFolderName(course);
 }
 
-async function trashSyncedCsv(fileName) {
+async function findClassFolder(token, folderId, course) {
+  const wanted = folderNameFor(course);
+  const folders = await listChildFolders(token, folderId);
+  const byProperty = folders.find((folder) => folder.appProperties?.courseId === course.id);
+  if (byProperty) return byProperty;
+  const byName = folders.find((folder) => folder.name === wanted);
+  if (byName) return byName;
+  for (const folder of folders) {
+    const files = await listChildFiles(token, folder.id);
+    const csv = files.find((file) => String(file.name || "").toLowerCase() === "class.csv");
+    if (!csv) continue;
+    try {
+      const parsed = stateFromCsv(await downloadDriveFile(token, csv.id));
+      if (parsed.courses?.some((item) => item.id === course.id)) return folder;
+    } catch {
+      /* A folder that is not a class folder stays untouched. */
+    }
+  }
+  return null;
+}
+
+async function trashSyncedClass(course) {
   const token = storedGoogleToken();
   const folder = storedFolder();
   if (!token?.token || !canListDrive(token.scope) || !folder?.id) {
-    showToast("Sign in before the CSV file can be deleted from the sync folder.");
+    showToast("Sign in before the class folder can be deleted from the sync folder.");
     return;
   }
   try {
-    const removed = await trashClassCsv(token.token, folder.id, fileName);
-    showToast(removed ? "The CSV file was deleted from the sync folder." : "There is no CSV file for this class in the sync folder.");
+    const classFolder = await findClassFolder(token.token, folder.id, course);
+    let removed = false;
+    if (classFolder?.id) {
+      await trashDriveFile(token.token, classFolder.id);
+      removed = true;
+    }
+    const oldName = classCsvName(course);
+    if (await trashClassCsv(token.token, folder.id, oldName)) removed = true;
+    showToast(removed ? "The class folder was deleted from the sync folder." : "There is no class folder for this class in the sync folder.");
   } catch (error) {
-    showToast(error.message || "The CSV file could not be deleted from the sync folder.");
+    showToast(error.message || "The class folder could not be deleted from the sync folder.");
   }
 }
 
 function classExports() {
   const used = new Set();
   return (db.courses || []).map((course) => {
-    let name = classCsvName(course);
-    if (used.has(name)) name = name.replace(/\.csv$/, ` ${String(course.id || "").slice(-4)}.csv`);
+    const packed = courseZipBytes(course);
+    let name = packed.name;
+    if (used.has(name)) name = name.replace(/\.zip$/i, ` ${String(course.id || "").slice(-4)}.zip`);
     used.add(name);
-    const csv = courseToCsv(course);
-    return { name, csv, file: new File([csv], name, { type: "text/csv" }) };
+    return { name, bytes: packed.bytes, file: new File([packed.bytes], name, { type: "application/zip" }) };
   });
 }
 
-function downloadCsvFile(name, csv) {
+function downloadClassFile(name, bytes) {
   const link = document.createElement("a");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
   link.href = url;
   link.download = name;
   document.body.append(link);
@@ -5175,7 +5204,7 @@ function downloadCsvFile(name, csv) {
 function downloadClassFiles() {
   const files = classExports();
   files.forEach((item, index) => {
-    window.setTimeout(() => downloadCsvFile(item.name, item.csv), index * 400);
+    window.setTimeout(() => downloadClassFile(item.name, item.bytes), index * 400);
   });
   return files.map((item) => item.name);
 }
@@ -5223,8 +5252,50 @@ async function coursesFromCsvFiles(token, files, { keepCopies = false } = {}) {
   return keepCopies ? copies : [...byId.values()];
 }
 
+async function courseFromClassFolder(token, folder) {
+  const files = await listChildFiles(token, folder.id);
+  const csvFile = files.find((file) => String(file.name || "").toLowerCase() === "class.csv");
+  if (!csvFile) return [];
+  const csv = await downloadDriveFile(token, csvFile.id);
+  const parsed = stateFromCsv(csv);
+  if (!parsed.courses?.length) return [];
+  const media = new Map();
+  const children = await listChildFolders(token, folder.id);
+  for (const child of children) {
+    const directory = child.name === "voice memos" ? "voice memos" : child.name === "images" ? "images" : "";
+    if (!directory) continue;
+    for (const file of await listChildFiles(token, child.id)) {
+      media.set(`${directory}/${file.name}`, await downloadDriveBytes(token, file.id));
+    }
+  }
+  const needed = new Set(courseMediaPaths(csv));
+  for (const path of needed) {
+    if (!media.has(path)) {
+      /* A missing photo or voice memo stays empty rather than blocking the class. */
+    }
+  }
+  return parsed.courses.map((course) => inflateCourseMedia(course, media));
+}
+
 async function readClassesFromFolder(token, folderId) {
-  return coursesFromCsvFiles(token, await listCsvFiles(token, folderId));
+  const byId = new Map();
+  const remember = (course) => {
+    if (!course?.id) return;
+    const previous = byId.get(course.id);
+    if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
+  };
+  for (const folder of await listChildFolders(token, folderId)) {
+    try {
+      for (const course of await courseFromClassFolder(token, folder)) remember(course);
+    } catch {
+      /* A folder that is not a class folder stays untouched. */
+    }
+  }
+  const loose = await coursesFromCsvFiles(token, await listCsvFiles(token, folderId));
+  for (const course of loose) {
+    if (!byId.has(course.id)) remember(course);
+  }
+  return [...byId.values()];
 }
 
 function mergeImportedCourses(current, incoming) {
@@ -5237,7 +5308,7 @@ function mergeImportedCourses(current, incoming) {
 }
 
 function askCopiedCsvChoice(folderName, foundCount) {
-  const lead = t("Choose any CSV files in {folder}. A file you select can be imported, including a copy.", { folder: folderName });
+  const lead = t("Choose any older class files in {folder}. A file you select can be imported, including a copy.", { folder: folderName });
   const continueButton = foundCount ? `<button class="primary" value="continue" type="submit">${esc(t("Continue"))}</button>` : "";
   modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Import Classes"))}</h2><p>${esc(lead)}</p><menu class="stack-menu">
     <button class="primary" value="choose" type="submit">${esc(t("Choose Files"))}</button>
@@ -5260,7 +5331,7 @@ function askCopiedCsvChoice(folderName, foundCount) {
 }
 
 async function recoverClassFiles(token, folderId) {
-  const choose = await confirmAction(t("Gather cannot open the class CSV files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
+  const choose = await confirmAction(t("Gather cannot open the older class files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
   if (!choose) return [];
   const files = await pickClassCsvFiles(token, folderId, t("Choose Files"));
   return coursesFromCsvFiles(token, files);
@@ -5289,17 +5360,41 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
 async function saveClassesToFolder(token, folderId, { merge = true, includeNew = false } = {}) {
   let added = 0;
   if (merge) added = applyRemoteClasses(await readClassesFromFolder(token, folderId), { includeNew });
-  const files = classExports();
-  if (!files.length) return { names: [], added, created: [] };
+  if (!db.courses.length) return { names: [], added, created: [] };
   const folderName = storedFolder()?.name || "the sync folder";
   const missing = [];
-  for (const item of files) {
-    if (!(await classFileInFolder(token, folderId, item.name))) missing.push(item.name);
+  const names = [];
+  for (const course of db.courses) {
+    const name = folderNameFor(course);
+    names.push(name);
+    const existing = await findClassFolder(token, folderId, course);
+    if (!existing) missing.push(name);
+    await saveCourseFolder(token, folderId, course, name, existing);
   }
-  if (missing.length === 1) showToast("There is no CSV file for {name} in {folder}. A new file will be created there.", { name: missing[0], folder: folderName });
-  else if (missing.length) showToast("There is no CSV file for {count} classes in {folder}. New files will be created there.", { count: missing.length, folder: folderName });
-  for (const item of files) await uploadToFolder(token, folderId, item.name, item.csv);
-  return { names: files.map((item) => item.name), added, created: missing };
+  if (missing.length === 1) showToast("There is no class folder for {name} in {folder}. A new folder will be created there.", { name: missing[0], folder: folderName });
+  else if (missing.length) showToast("There is no class folder for {count} classes in {folder}. New folders will be created there.", { count: missing.length, folder: folderName });
+  return { names, added, created: missing };
+}
+
+async function saveCourseFolder(token, parentId, course, name, existing) {
+  const folder = existing || await ensureChildFolder(token, parentId, name, { gather: "class-folder", courseId: course.id });
+  if (existing && existing.name !== name) await renameDriveFile(token, folder.id, name);
+  const packed = packCourse(course);
+  const images = await ensureChildFolder(token, folder.id, "images");
+  const voices = await ensureChildFolder(token, folder.id, "voice memos");
+  const kept = new Set();
+  for (const file of packed.files) {
+    const directory = file.path.startsWith("images/") ? images : voices;
+    const fileName = file.path.split("/").pop();
+    kept.add(`${directory.id}/${fileName}`);
+    await uploadDriveBytes(token, directory.id, fileName, file.bytes, file.mime || "application/octet-stream");
+  }
+  for (const directory of [images, voices]) {
+    for (const file of await listChildFiles(token, directory.id)) {
+      if (!kept.has(`${directory.id}/${file.name}`)) await trashDriveFile(token, file.id);
+    }
+  }
+  await uploadDriveBytes(token, folder.id, "class.csv", new TextEncoder().encode(packed.csv), "text/csv");
 }
 
 function savedClassMessage(names, folderName) {
@@ -5407,7 +5502,7 @@ async function importClassesFromFolder() {
     let remote = await readClassesFromFolder(saved.token, folder.id);
     const copies = await askCopiedCsvChoice(folder.name, remote.length);
     if (copies === "choose") {
-      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose copied class CSV files"));
+      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose older class files"));
       if (!files.length && !remote.length) {
         showToast("Import cancelled.");
         setSyncStatus(before);
@@ -5415,7 +5510,7 @@ async function importClassesFromFolder() {
       }
       const picked = await coursesFromCsvFiles(saved.token, files, { keepCopies: true });
       if (files.length && !picked.length && !remote.length) {
-        showToast("Those files are not Gather class CSV files.");
+        showToast("Those files are not Gather class files.");
         setSyncStatus(before);
         return;
       }
@@ -5426,7 +5521,7 @@ async function importClassesFromFolder() {
       return;
     }
     if (!remote.length) {
-      showToast("There are no class CSV files in {folder}.", { folder: folder.name });
+      showToast("There are no class folders in {folder}.", { folder: folder.name });
       setSyncStatus(before);
       return;
     }
@@ -5456,9 +5551,9 @@ async function importClassesFromFolder() {
 }
 
 function chooseBackupMode() {
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Backup Class to CSV File"))}</h2><p>${esc(t("Email the CSV file, or download it."))}</p><menu class="stack-menu">
-    <button class="primary" value="email" type="submit">${esc(t("Email the CSV File"))}</button>
-    <button class="primary" value="download" type="submit">${esc(t("Download the CSV File"))}</button>
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Backup Class to Zip File"))}</h2><p>${esc(t("Email the zip file, or download it."))}</p><menu class="stack-menu">
+    <button class="primary" value="email" type="submit">${esc(t("Email the Zip File"))}</button>
+    <button class="primary" value="download" type="submit">${esc(t("Download the Zip File"))}</button>
     <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
   </menu></form>`;
   modalEl.showModal();
@@ -5478,7 +5573,7 @@ function chooseBackupMode() {
 
 function askEmail() {
   const preset = googleEmail(googleAccountEmail()) || db.backupEmail || "";
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email The CSV"))}</h2><p>${esc(t("Each class is its own file, named with the course code, the semester and year, and the period. The files download, then your mail app opens. Attach the CSVs to the message."))}</p><label class="field">${esc(t("Email Address"))}<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Email CSV"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email The Zip"))}</h2><p>${esc(t("Each class is its own zip file, named with the course, the year, and the period. The files download, then your mail app opens. Attach the zip files to the message."))}</p><label class="field">${esc(t("Email Address"))}<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Email Zip"))}</button></menu></form>`;
   const input = modalEl.querySelector("#backup-email");
   modalEl.showModal();
   input.focus();
@@ -5501,7 +5596,7 @@ async function emailBackup() {
     try {
       await navigator.share({ files: files.map((item) => item.file), title: "Gather backup", text: `Gather backup for ${email}` });
       markBackupReminded();
-      showToast(t("Shared. Send the CSV files to {email}.", { email }));
+      showToast(t("Shared. Send the zip files to {email}.", { email }));
       return;
     } catch (error) {
       if (error?.name === "AbortError") return;
@@ -5510,7 +5605,7 @@ async function emailBackup() {
   const names = downloadClassFiles();
   window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Gather backup")}&body=${encodeURIComponent(`Attach ${names.join(", ")}. Import a file to update that class. Other classes stay.`)}`;
   markBackupReminded();
-  showToast("CSV files downloaded. Attach them to the email.");
+  showToast("Zip files downloaded. Attach them to the email.");
 }
 
 async function backupClassFiles() {
@@ -5523,7 +5618,7 @@ async function backupClassFiles() {
       showToast("There is no class to save.");
       return;
     }
-    showToast(names.length === 1 ? "CSV file downloaded." : `${names.length} CSV files downloaded.`);
+    showToast(names.length === 1 ? "Zip file downloaded." : `${names.length} zip files downloaded.`);
     return;
   }
   return emailBackup();
@@ -5562,7 +5657,7 @@ function maybeRemindBackup() {
 function askBackupReminder() {
   const days = backupRemindDays();
   modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email a CSV backup"))}</h2><p>${esc(t("It is time to email a backup of your class CSV files. This reminder repeats every {count} days.", { count: days }))}</p><menu class="stack-menu"><button class="primary" value="email" type="submit">${esc(t("Email the CSV File"))}</button><button class="ghost" value="later" type="submit">${esc(t("Later"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email a zip backup"))}</h2><p>${esc(t("It is time to email a backup of your class zip files. This reminder repeats every {count} days.", { count: days }))}</p><menu class="stack-menu"><button class="primary" value="email" type="submit">${esc(t("Email the Zip File"))}</button><button class="ghost" value="later" type="submit">${esc(t("Later"))}</button></menu></form>`;
   modalEl.showModal();
   return new Promise((resolve) => {
     let choice = "";
@@ -6520,13 +6615,12 @@ async function onClick(event) {
   }
   if (action === "delete-course") {
     const name = course.code || course.name;
-    const fileName = csvNameFor(course);
     const ok = await confirmDetails({
-      body: `<p>${esc(t("Delete {name}? The class and all of its data that is temporarily in the app will be deleted. The CSV file stays in the sync folder unless you check the box below.", { name }))}</p><label class="check"><input id="delete-drive-csv" type="checkbox" /> ${esc(t("Also delete the CSV file from the sync folder."))}</label>`,
+      body: `<p>${esc(t("Delete {name}? The class and all of its data that is temporarily in the app will be deleted. The class folder stays in the sync folder unless you check the box below.", { name }))}</p><label class="check"><input id="delete-drive-csv" type="checkbox" /> ${esc(t("Also delete the class folder from the sync folder."))}</label>`,
     });
     const removeFile = document.getElementById("delete-drive-csv")?.checked;
     if (!ok) return;
-    if (removeFile) await trashSyncedCsv(fileName);
+    if (removeFile) await trashSyncedClass(course);
     db.courses = db.courses.filter((item) => item.id !== course.id);
     db.lastCourseId = db.courses[0]?.id || null;
     db.ready = true;
@@ -7300,11 +7394,18 @@ async function onImport(event) {
   event.target.value = "";
   if (!file) return;
   try {
-    const text = await file.text();
-    const trimmed = text.trim();
-    const parsed = trimmed.startsWith("{") ? JSON.parse(trimmed) : stateFromCsv(trimmed);
-    if (!parsed || !Array.isArray(parsed.courses) || !parsed.courses.length) throw new Error("missing");
-    const incoming = normalizeState(parsed).courses;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const zip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+    let incoming;
+    if (zip) {
+      incoming = normalizeState({ courses: await coursesFromZip(bytes) }).courses;
+    } else {
+      const text = new TextDecoder().decode(bytes).trim();
+      const parsed = text.startsWith("{") ? JSON.parse(text) : stateFromCsv(text);
+      if (!parsed || !Array.isArray(parsed.courses) || !parsed.courses.length) throw new Error("missing");
+      incoming = normalizeState(parsed).courses;
+    }
+    if (!incoming.length) throw new Error("missing");
     const label = incoming.length === 1 ? (incoming[0].code || incoming[0].name || "this class") : `${incoming.length} classes`;
     const ok = await confirmAction(`Update ${label} from this file? Other classes on this device stay.`, "Import");
     if (!ok) return;
@@ -7322,7 +7423,7 @@ async function onImport(event) {
     showToast("Backup imported.");
     render();
   } catch {
-    showToast("That file is not a Gather CSV.");
+    showToast("That file is not a Gather class zip.");
   }
 }
 
