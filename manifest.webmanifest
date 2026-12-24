@@ -1,0 +1,15 @@
+{
+  "name": "Gather",
+  "short_name": "Gather",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#121417",
+  "icons": [
+    {
+      "src": "img/gathered-logo.jpg",
+      "sizes": "any",
+      "type": "image/jpeg"
+    }
+  ]
+}

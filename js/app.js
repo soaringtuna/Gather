@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=55";
-import { APP_VERSION } from "./version.js?v=5";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=56";
+import { APP_VERSION } from "./version.js?v=6";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -151,9 +151,9 @@ function showToast(message, vars, holdMs = 2200) {
 let pendingDelete = null;
 let restoredEntries = [];
 
-function showUndoToast() {
+function showUndoToast(message = "Entry deleted.") {
   toastEl.style.pointerEvents = "auto";
-  toastEl.innerHTML = `<span>${esc(t("Entry deleted."))}</span><button type="button" class="toast-undo" data-action="undo-delete-entry">${esc(t("Undo"))}</button>`;
+  toastEl.innerHTML = `<span>${esc(t(message))}</span><button type="button" class="toast-undo" data-action="undo-delete-entry">${esc(t("Undo"))}</button>`;
   toastEl.dataset.show = "true";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -169,6 +169,23 @@ function rememberRestoredEntry(courseId, entry) {
   restoredEntries.push({ courseId, entry });
 }
 
+function offerUndo(course, entries, message) {
+  if (pendingDelete) {
+    pendingDelete = null;
+    scheduleDriveSync();
+  }
+  pendingDelete = {
+    courseId: course.id,
+    entries: entries.map((entry) => JSON.parse(JSON.stringify(entry))),
+  };
+  forgetEntries(course, entries);
+  saveLocal();
+  syncGeneration += 1;
+  setSyncStatus("pending");
+  showUndoToast(message);
+  render();
+}
+
 function reapplyRestoredEntries() {
   if (!restoredEntries.length) return;
   for (const item of restoredEntries) {
@@ -182,17 +199,20 @@ function reapplyRestoredEntries() {
 function undoDeletedEntry() {
   if (!pendingDelete) return;
   const course = courseById(pendingDelete.courseId);
-  const entry = pendingDelete.entry;
+  const entries = pendingDelete.entries || [];
   pendingDelete = null;
   clearTimeout(toastTimer);
   toastEl.dataset.show = "false";
   toastEl.style.pointerEvents = "none";
-  if (!course) return;
-  course.deletedEntryIds = (course.deletedEntryIds || []).filter((id) => id !== entry.id);
-  if (!course.entries.some((item) => item.id === entry.id)) course.entries.push(entry);
-  rememberRestoredEntry(course.id, entry);
+  if (!course || !entries.length) return;
+  const restored = new Set(entries.map((entry) => entry.id));
+  course.deletedEntryIds = (course.deletedEntryIds || []).filter((id) => !restored.has(id));
+  for (const entry of entries) {
+    if (!course.entries.some((item) => item.id === entry.id)) course.entries.push(entry);
+    rememberRestoredEntry(course.id, entry);
+  }
   persist();
-  showToast("Entry restored.");
+  showToast(entries.length === 1 ? "Entry restored." : "Entries restored.");
   render();
 }
 
@@ -4805,23 +4825,37 @@ function deviceStatus() {
     };
   }
   if (!db.courses.length) return null;
+  if (!navigator.onLine) {
+    return {
+      kind: "device",
+      text: withLastSync(t("Gather is offline. Class data stays on this device until the connection returns.")),
+      action: "drive-pull",
+      label: t("Sync Data"),
+    };
+  }
   if (!canSyncDriveNow()) {
     const text = !googleAccountReady()
       ? t("Class data is only on this device. Sign in to Google Drive so a copy is saved there.")
       : !canListDrive(storedGoogleToken()?.scope || "")
         ? t("Class data is only on this device. Allow Google Drive access so a copy is saved there.")
         : t("Class data is only on this device. Choose a Google Drive folder so a copy is saved there.");
-    return { kind: "device", text, action: "drive-pull", label: t("Sync Data") };
+    return { kind: "device", text: withLastSync(text), action: "drive-pull", label: t("Sync Data") };
   }
   if (syncStatus === "error") {
     return {
       kind: "sync",
-      text: t("The last Google Drive sync did not finish. The newest class data may be only on this device."),
+      text: withLastSync(t("The last Google Drive sync did not finish. The newest class data may be only on this device.")),
       action: "drive-pull",
       label: t("Sync Data"),
     };
   }
   return null;
+}
+
+function withLastSync(text) {
+  const stored = localStorage.getItem("class-record-google-synced-at");
+  if (!stored) return text;
+  return `${text} ${lastSyncText()}`;
 }
 
 function deviceStatusHtml() {
@@ -4976,7 +5010,8 @@ function renderSetup(course) {
         <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
       </select>
     </label>
-    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>`);
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
+    <p class="sub address-note">${esc(t("This copy of Gather is open at {address}. A sign-in and the class data saved in the browser stay on this address. Another Gather address keeps its own sign-in and its own class data.", { address: location.origin }))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">
       <div class="setup-tabs" role="tablist" aria-label="${esc(t("Class setup"))}">${tabs}</div>
@@ -5425,6 +5460,7 @@ async function saveClassesToFolder(token, folderId, { merge = true, includeNew =
     const existing = await findClassFolder(token, folderId, course);
     if (!existing) missing.push(name);
     await saveCourseFolder(token, folderId, course, name, existing);
+    await removeOldClassCsv(token, folderId, course);
   }
   if (missing.length === 1) showToast("There is no class folder for {name} in {folder}. A new folder will be created there.", { name: missing[0], folder: folderName });
   else if (missing.length) showToast("There is no class folder for {count} classes in {folder}. New folders will be created there.", { count: missing.length, folder: folderName });
@@ -5450,6 +5486,19 @@ async function saveCourseFolder(token, parentId, course, name, existing) {
     }
   }
   await uploadDriveBytes(token, folder.id, "class.csv", new TextEncoder().encode(packed.csv), "text/csv");
+}
+
+async function removeOldClassCsv(token, folderId, course) {
+  const files = await listCsvFiles(token, folderId);
+  for (const file of files) {
+    try {
+      const parsed = stateFromCsv(await downloadDriveFile(token, file.id));
+      if (!parsed.courses?.some((item) => item.id === course.id)) continue;
+      await trashDriveFile(token, file.id);
+    } catch {
+      /* An older file that cannot be read stays in the folder. */
+    }
+  }
 }
 
 function savedClassMessage(names, folderName) {
@@ -6637,17 +6686,7 @@ async function onClick(event) {
     if (!ok) return;
     const entry = course.entries.find((item) => item.id === target.dataset.entry);
     if (!entry) return;
-    if (pendingDelete) {
-      pendingDelete = null;
-      scheduleDriveSync();
-    }
-    pendingDelete = { courseId: course.id, entry: JSON.parse(JSON.stringify(entry)) };
-    forgetEntries(course, [entry]);
-    saveLocal();
-    syncGeneration += 1;
-    setSyncStatus("pending");
-    showUndoToast();
-    render();
+    offerUndo(course, [entry], "Entry deleted.");
     return;
   }
   if (action === "clear-student-entries") {
@@ -6660,10 +6699,7 @@ async function onClick(event) {
     }
     const ok = await confirmAction(`Clear all ${count} ${count === 1 ? "entry" : "entries"} for ${name}? The student stays.`, "Clear All Entries");
     if (!ok) return;
-    forgetEntries(course, course.entries.filter((entry) => entry.studentId === target.dataset.student));
-    persist();
-    showToast("Entries cleared.");
-    render();
+    offerUndo(course, course.entries.filter((entry) => entry.studentId === target.dataset.student), "Entries cleared.");
     return;
   }
   if (action === "clear-class-entries") {
@@ -6675,10 +6711,7 @@ async function onClick(event) {
     const label = course.code || course.name;
     const ok = await confirmAction(`Erase all ${count} ${count === 1 ? "entry" : "entries"} in ${label}? Students stay.`, "Erase All Entries");
     if (!ok) return;
-    forgetEntries(course, course.entries);
-    persist();
-    showToast("Class entries erased.");
-    render();
+    offerUndo(course, course.entries, "Class entries erased.");
     return;
   }
   if (action === "delete-course") {
@@ -7912,6 +7945,11 @@ function start() {
     refreshGoogleFields();
     restoreGoogleSession({ redirect: document.visibilityState === "visible" }).finally(() => refreshGoogleFields());
   });
+  window.addEventListener("online", () => {
+    paintDeviceStatus();
+    scheduleDriveSync();
+  });
+  window.addEventListener("offline", () => paintDeviceStatus());
   window.addEventListener("hashchange", () => render());
   window.addEventListener("resize", () => requestAnimationFrame(fitSeatTiles));
   document.addEventListener("visibilitychange", () => {
