@@ -86,6 +86,21 @@ export function classCsvName(course) {
   return `${code} ${semester} ${period}.csv`.slice(0, 180);
 }
 
+export function classFolderName(course) {
+  const code = filePart(course?.code) || "Class";
+  const title = filePart(course?.name);
+  const semester = filePart(course?.semesterLabel);
+  const yearMatch = semester.match(/\b(20\d{2}(?:\s*-\s*20\d{2})?)\b/);
+  const year = yearMatch ? yearMatch[1].replace(/\s+/g, "") : String(new Date().getFullYear());
+  const period = course?.period ? `Period ${filePart(course.period)}` : "Period not set";
+  const parts = [code];
+  if (title && title.toLowerCase() !== code.toLowerCase()) parts.push(title);
+  if (semester) parts.push(semester);
+  if (!semester.includes(year)) parts.push(year);
+  parts.push(period);
+  return parts.join(" ").slice(0, 120);
+}
+
 export function courseToCsv(course) {
   return stateToCsv({ courses: [course] });
 }
