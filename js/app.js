@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=58";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=54";
-import { APP_VERSION } from "./version.js?v=2";
+import { APP_VERSION } from "./version.js?v=3";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");

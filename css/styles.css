@@ -302,6 +302,11 @@ h2 { font-size: 1.05rem; }
 }
 .setup-tab-icon { display: none; }
 .setup-tab-label { display: block; max-width: 100%; overflow-wrap: anywhere; }
+.setup-tab[data-tab="expectations"] .setup-tab-label {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-size: 0.92rem;
+}
 .setup-tab.is-active { z-index: 3; min-height: 68px; margin-bottom: -8px; padding-bottom: 14px; }
 .setup-panel {
   position: relative;
@@ -346,7 +351,7 @@ h2 { font-size: 1.05rem; }
 .setup-panel textarea,
 .setup-panel .full-button { width: 100%; box-sizing: border-box; }
 @media (max-width: 700px) {
-  .setup-tab { min-height: 52px; padding: 8px 4px; }
+  .setup-tab { min-height: 52px; padding: 8px 2px; }
   .setup-tab.is-active { min-height: 60px; padding-bottom: 14px; }
   .setup-tab-icon { display: flex; line-height: 0; }
   .setup-tab-icon svg { width: 28px; height: 28px; }
