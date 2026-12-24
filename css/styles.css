@@ -90,6 +90,27 @@ a { color: var(--green-2); }
   50%, 100% { opacity: 0.2; }
 }
 .sync-stack .sync-time { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: none; margin: 0; font-size: 0.75rem; line-height: 1.15; white-space: nowrap; text-align: center; }
+.device-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 28px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.device-status[hidden] { display: none; }
+.device-status.is-save { background: #fef2f2; color: #991b1b; }
+.device-status .ghost { flex: none; min-height: 40px; }
+@media (max-width: 480px) {
+  .device-status { flex-direction: column; align-items: stretch; }
+  .device-status .ghost { width: 100%; }
+}
 .course-lede { margin: 0; text-align: center; }
 .appbar .brand { color: inherit; text-decoration: none; padding: 0 0 8px; }
 .appbar .brand strong { font-size: 1.05rem; letter-spacing: -0.03em; }

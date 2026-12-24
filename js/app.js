@@ -2,7 +2,7 @@ import { classCsvName, courseToCsv, coursesOnlyInFolder, mergeCourses, stateFrom
 import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, classFileInFolder, confirmGoogleAccess, createGatherFolder, downloadDriveFile, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listCsvFiles, listFolderChoices, pickClassCsvFiles, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, uploadToFolder } from "./drive.js?v=38";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=21";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=22";
 import {
   KINDS,
   LEVELS,
@@ -21,8 +21,8 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=57";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=52";
+} from "./model.js?v=58";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=53";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -136,13 +136,13 @@ function codeFromCourseSelect() {
   return catalogueCode(field.value) || catalogueCode(document.getElementById("code-search")?.value);
 }
 
-function showToast(message, vars) {
+function showToast(message, vars, holdMs = 2200) {
   toastEl.textContent = t(message, vars);
   toastEl.dataset.show = "true";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.dataset.show = "false";
-  }, 2200);
+  }, holdMs);
 }
 
 const GUIDE_KEY = "class-record-guide-hidden";
@@ -632,8 +632,29 @@ async function offerSuggestedNotes(course) {
   openNoteField();
 }
 
+let deviceSaveFailed = false;
+let warnedDeviceSave = false;
+
+function saveLocal() {
+  if (saveState(db)) {
+    if (deviceSaveFailed) {
+      deviceSaveFailed = false;
+      warnedDeviceSave = false;
+      paintDeviceStatus();
+    }
+    return true;
+  }
+  deviceSaveFailed = true;
+  paintDeviceStatus();
+  if (!warnedDeviceSave) {
+    warnedDeviceSave = true;
+    showToast("This device could not save the latest change. Download a CSV backup.", null, 6000);
+  }
+  return false;
+}
+
 function persist() {
-  saveState(db);
+  saveLocal();
   syncGeneration += 1;
   setSyncStatus("pending");
   scheduleDriveSync();
@@ -690,6 +711,7 @@ function paintSyncStatus() {
 function setSyncStatus(status) {
   syncStatus = status;
   paintSyncStatus();
+  paintDeviceStatus();
 }
 
 function noteDriveSync() {
@@ -746,7 +768,7 @@ async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
     const savedClasses = await saveClassesToFolder(saved.token, folder.id, { includeNew: loadNew });
     if (!db.lastCourseId && db.courses[0]) {
       db.lastCourseId = db.courses[0].id;
-      saveState(db);
+      saveLocal();
     }
     if (syncGeneration !== generation) {
       setSyncStatus("pending");
@@ -1795,7 +1817,7 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div></div></header>`;
+  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div>${deviceStatusHtml()}</div></header>`;
   const screen = {
     tools: "is-tools",
     new: "is-new",
@@ -4716,6 +4738,63 @@ function syncControl() {
   return `<div class="sync-stack noprint"><div class="sync-row"><button type="button" class="sync-icon" data-action="drive-pull" aria-label="${esc(t("Sync Data"))}" title="${esc(t("Sync Classes with Google Drive"))}">${syncIcon()}<span class="sync-label"><span>${esc(t("Sync"))}</span><span>${esc(t("Data"))}</span></span></button>${dot}</div><p class="sub sync-time">${esc(lastSyncText())}</p></div>`;
 }
 
+function deviceStatus() {
+  if (deviceSaveFailed) {
+    return {
+      kind: "save",
+      text: t("This device could not save the latest change. Download a CSV backup so the class is not lost."),
+      action: "email-backup",
+      label: t("Download CSV"),
+    };
+  }
+  if (!db.courses.length) return null;
+  if (!canSyncDriveNow()) {
+    const text = !googleAccountReady()
+      ? t("Class data is only on this device. Sign in to Google Drive so a copy is saved there.")
+      : !canListDrive(storedGoogleToken()?.scope || "")
+        ? t("Class data is only on this device. Allow Google Drive access so a copy is saved there.")
+        : t("Class data is only on this device. Choose a Google Drive folder so a copy is saved there.");
+    return { kind: "device", text, action: "drive-pull", label: t("Sync Data") };
+  }
+  if (syncStatus === "error") {
+    return {
+      kind: "sync",
+      text: t("The last Google Drive sync did not finish. The newest class data may be only on this device."),
+      action: "drive-pull",
+      label: t("Sync Data"),
+    };
+  }
+  return null;
+}
+
+function deviceStatusHtml() {
+  const status = deviceStatus();
+  if (!status) return `<p class="device-status noprint" id="device-status" hidden></p>`;
+  return `<p class="device-status noprint is-${esc(status.kind)}" id="device-status" role="status"><span>${esc(status.text)}</span><button type="button" class="ghost" data-action="${esc(status.action)}">${esc(status.label)}</button></p>`;
+}
+
+function paintDeviceStatus() {
+  const node = document.getElementById("device-status");
+  if (!node) return;
+  const status = deviceStatus();
+  node.classList.remove("is-save", "is-device", "is-sync");
+  if (!status) {
+    node.hidden = true;
+    node.replaceChildren();
+    return;
+  }
+  node.hidden = false;
+  node.classList.add(`is-${status.kind}`);
+  const text = document.createElement("span");
+  text.textContent = status.text;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ghost";
+  button.dataset.action = status.action;
+  button.textContent = status.label;
+  node.replaceChildren(text, button);
+}
+
 function driveIcon() {
   return `<svg viewBox="0 0 87.3 78" aria-hidden="true"><path fill="#0066da" d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z"/><path fill="#00ac47" d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z"/><path fill="#ea4335" d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z"/><path fill="#00832d" d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z"/><path fill="#2684fc" d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z"/><path fill="#ffba00" d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z"/></svg>`;
 }
@@ -5196,7 +5275,7 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
   });
   db.backupEmail = email;
   db.ready = ready || db.courses.length > 0;
-  saveState(db);
+  saveLocal();
   const after = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
   return Math.max(0, after - before);
 }
@@ -5354,7 +5433,7 @@ async function importClassesFromFolder() {
     applyRemoteClasses(selected, { includeNew: true });
     if (!db.lastCourseId) db.lastCourseId = db.courses[0]?.id || null;
     db.ready = true;
-    saveState(db);
+    saveLocal();
     showToast(selected.length === 1 ? "Imported {name} from {folder}." : "Imported {count} classes from {folder}.", selected.length === 1 ? { name: folderClassLabel(selected[0]), folder: folder.name } : { count: selected.length, folder: folder.name });
     setSyncStatus(before);
     render();
@@ -5641,6 +5720,7 @@ function refreshGoogleFields() {
   }
   const signOut = document.getElementById("google-sign-out");
   if (signOut) signOut.disabled = !signedIn;
+  paintDeviceStatus();
 }
 
 function askDriveFolder(token) {
@@ -5766,7 +5846,7 @@ async function drivePull({ stay = false } = {}) {
     const added = applyRemoteClasses(remote, { includeNew: true });
     if (!db.lastCourseId && db.courses[0]) {
       db.lastCourseId = db.courses[0].id;
-      saveState(db);
+      saveLocal();
     }
     const generation = syncGeneration;
     const savedClasses = await saveClassesToFolder(saved.token, folder.id, { merge: false });
@@ -5835,7 +5915,7 @@ async function onClick(event) {
     return;
   }
   if (action === "email-backup") return backupClassFiles();
-  if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") });
+  if (action === "drive-pull") return drivePull({ stay: target.classList.contains("sync-icon") || Boolean(target.closest("#device-status")) });
   if (action === "show-out") {
     const next = courseById(target.dataset.course);
     if (next) location.hash = hrefFor(next.id, "hall");
