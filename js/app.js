@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=56";
-import { APP_VERSION } from "./version.js?v=6";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=57";
+import { APP_VERSION } from "./version.js?v=7";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1557,6 +1557,7 @@ function isNewEntryHash(hash) {
 }
 
 function render() {
+  aligningWheels = true;
   settleRoute();
   const route = parseRoute();
   const hash = location.hash;
@@ -2147,8 +2148,11 @@ function onWheelScroll(event) {
   if (!best.classList.contains("is-selected")) selectWheelItem(best, { scroll: false });
 }
 
+let wheelAlignTimer = 0;
+
 function alignWheels(attempt = 0) {
   aligningWheels = true;
+  clearTimeout(wheelAlignTimer);
   let waiting = false;
   document.querySelectorAll(".wheel").forEach((wheel) => {
     const list = wheel.querySelector(".wheel-list");
@@ -2160,9 +2164,9 @@ function alignWheels(attempt = 0) {
     requestAnimationFrame(() => alignWheels(attempt + 1));
     return;
   }
-  requestAnimationFrame(() => {
+  wheelAlignTimer = setTimeout(() => {
     aligningWheels = false;
-  });
+  }, 180);
 }
 
 let toolSpin = 0;
@@ -2262,7 +2266,7 @@ function renderTools(course) {
         ${numberWheel({ id: "timer-minutes", label: "Minutes", min: 0, max: 180, value: timerMinutes })}
         ${numberWheel({ id: "timer-seconds", label: "Seconds", min: 0, max: 59, value: timerSeconds })}
       </div>
-      <div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds && tools.timerDraft == null ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
+      <div class="timer-presets">${[[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]].map(([seconds, label]) => `<button type="button" class="ghost${tools.timerSet === seconds && tools.timerDraft == null ? " is-selected" : ""}" data-action="set-timer" data-seconds="${seconds}">${esc(t(label))}</button>`).join("")}</div>
     </div>
     <div class="tool-stage${tools.timerDone ? " is-done" : ""}" aria-live="polite"><p class="tool-kicker">${esc(t(tools.timerDone ? "Time is up" : "Timer"))}</p><p class="tool-name" id="tool-timer">${clockText(timerRemaining())}</p></div>
     <button type="button" class="primary full-button" id="timer-toggle" data-action="toggle-timer">${esc(t(tools.timerRunning ? "Pause" : "Start"))}</button>
