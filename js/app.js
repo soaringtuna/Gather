@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=58";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=57";
-import { APP_VERSION } from "./version.js?v=8";
+import { APP_VERSION } from "./version.js?v=9";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2005,7 +2005,7 @@ function paintTimer() {
     readout.textContent = "0:00";
     readout.closest(".tool-stage")?.classList.add("is-done");
     const label = document.getElementById("timer-toggle");
-    if (label) label.textContent = "Start";
+    if (label) label.textContent = t("Start");
   }
 }
 
@@ -2024,6 +2024,43 @@ function stopTimer() {
   tools.timerRunning = false;
   clearInterval(timerHandle);
   timerHandle = 0;
+}
+
+function showTimerToggle() {
+  const toggle = document.getElementById("timer-toggle");
+  if (toggle) toggle.textContent = t(tools.timerRunning ? "Pause" : "Start");
+}
+
+function toggleTimer() {
+  if (tools.timerRunning) {
+    stopTimer();
+    tools.timerDone = false;
+    if (!document.getElementById("timer-toggle")) {
+      render();
+      return;
+    }
+    paintTimer();
+    showTimerToggle();
+    return;
+  }
+  const left = tools.timerLeft;
+  if (left <= 0) {
+    showToast("Set a time above zero.");
+    return;
+  }
+  tools.timerDone = false;
+  tools.timerEndsAt = Date.now() + left * 1000;
+  tools.timerRunning = true;
+  if (!document.getElementById("timer-toggle")) {
+    render();
+    return;
+  }
+  const stage = document.getElementById("tool-timer")?.closest(".tool-stage");
+  stage?.classList.remove("is-done");
+  const kicker = stage?.querySelector(".tool-kicker");
+  if (kicker) kicker.textContent = t("Timer");
+  showTimerToggle();
+  ensureTimerLoop();
 }
 
 function setTimerDuration(seconds) {
@@ -6245,24 +6282,7 @@ async function onClick(event) {
   if (action === "make-groups") return makeGroups(course);
   if (action === "pick-group") return pickRandomGroup();
   if (action === "set-timer") return setTimerDuration(Number(target.dataset.seconds));
-  if (action === "toggle-timer") {
-    if (tools.timerRunning) {
-      stopTimer();
-      tools.timerDone = false;
-      render();
-      return;
-    }
-    const left = tools.timerLeft;
-    if (left <= 0) {
-      showToast("Set a time above zero.");
-      return;
-    }
-    tools.timerDone = false;
-    tools.timerEndsAt = Date.now() + left * 1000;
-    tools.timerRunning = true;
-    render();
-    return;
-  }
+  if (action === "toggle-timer") return toggleTimer();
   if (action === "reset-timer") return setTimerDuration(tools.timerSet);
   if (action === "pick-number") return pickRandomNumber();
   if (action === "pick-word") return pickRandomWord();
