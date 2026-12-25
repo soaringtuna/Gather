@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=58";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=57";
-import { APP_VERSION } from "./version.js?v=7";
+import { APP_VERSION } from "./version.js?v=8";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -2028,12 +2028,19 @@ function stopTimer() {
 
 function setTimerDuration(seconds) {
   const next = Math.max(0, Math.round(seconds));
-  stopTimer();
-  tools.timerDone = false;
-  tools.timerDraft = null;
-  tools.timerSet = next;
-  tools.timerLeft = next;
-  render();
+  applyTimerDuration(next);
+  if (!document.querySelector("[data-wheel='timer-minutes']")) {
+    render();
+    return;
+  }
+  aligningWheels = true;
+  showTimerWheel("timer-minutes", Math.floor(next / 60));
+  showTimerWheel("timer-seconds", next % 60);
+  const kicker = document.getElementById("tool-timer")?.closest(".tool-stage")?.querySelector(".tool-kicker");
+  if (kicker) kicker.textContent = t("Timer");
+  const toggle = document.getElementById("timer-toggle");
+  if (toggle) toggle.textContent = t("Start");
+  alignWheels();
 }
 
 function numberWheel({ id, label, min, max, value, axis = "y" }) {
@@ -2071,6 +2078,15 @@ function rememberWheel(wheel) {
     const seconds = id === "timer-seconds" ? value : wheelNumber("timer-seconds", base % 60);
     applyTimerDuration(Math.min(180, minutes) * 60 + Math.min(59, seconds));
   }
+}
+
+function showTimerWheel(id, value) {
+  const wheel = document.querySelector(`[data-wheel="${id}"]`);
+  const list = wheel?.querySelector(".wheel-list");
+  const item = list?.querySelector(`.wheel-item[data-value="${CSS.escape(String(value))}"]`);
+  if (!wheel || !list || !item) return;
+  list.querySelectorAll(".wheel-item").forEach((node) => node.classList.toggle("is-selected", node === item));
+  wheel.setAttribute("aria-valuenow", String(value));
 }
 
 function applyTimerDuration(seconds) {
