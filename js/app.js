@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=57";
-import { APP_VERSION } from "./version.js?v=9";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=58";
+import { APP_VERSION } from "./version.js?v=10";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -67,6 +67,8 @@ const tools = {
   groupCount: 2,
   groupMode: "groups",
   groupSize: 2,
+  groupSameSize: false,
+  groupLeftovers: [],
   groups: [],
   pickedGroup: -1,
   timerSet: 60,
@@ -2302,15 +2304,21 @@ function renderTools(course) {
   const liveGroups = tools.groups
     .map((ids) => ids.map((id) => studentById(course, id)).filter(Boolean))
     .filter((group) => group.length);
+  const leftoverStudents = (tools.groupLeftovers || []).map((id) => studentById(course, id)).filter(Boolean);
+  const leftoverBlock = leftoverStudents.length
+    ? `<div class="group-card group-leftovers"><h3>${esc(t("Not in a group"))}</h3><ul>${leftoverStudents.map((student) => `<li>${esc(toolDisplayName(student, students))}</li>`).join("")}</ul></div>`
+    : "";
   const groupBody = !course
     ? needClass
     : !students.length
       ? `<p>${esc(t("Add students in Setup, then make groups."))}</p>`
       : `${modeToggle("group-mode-set", [["groups", "Number of Groups"], ["size", "Students in a Group"]], tools.groupMode === "size" ? "size" : "groups")}
         ${numberWheel({ id: "group-count", label: tools.groupMode === "size" ? "Students in a Group" : "Number of Groups", min: tools.groupMode === "size" ? 1 : 2, max: Math.max(tools.groupMode === "size" ? 1 : 2, students.length), value: tools.groupMode === "size" ? tools.groupSize : tools.groupCount, axis: "x" })}
+        ${tools.groupMode === "size" ? `<label class="check group-same-size"><input id="group-same-size" type="checkbox" ${tools.groupSameSize ? "checked" : ""} /> ${esc(t("Keep groups the same size"))}</label>` : ""}
         <button type="button" class="primary full-button" data-action="make-groups">${esc(t("Make Groups"))}</button>
         ${liveGroups.length ? `<div class="group-grid">${liveGroups.map((group, index) => `<article class="group-card${index === tools.pickedGroup ? " is-picked" : ""}"><h3>${esc(t("Group {n}", { n: index + 1 }))}</h3><ul>${group.map((student) => `<li>${esc(toolDisplayName(student, students))}</li>`).join("")}</ul></article>`).join("")}</div>
-        <button type="button" class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" data-action="pick-group" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}`;
+        <button type="button" class="tool-stage${tools.pickedGroup >= 0 ? " is-landed" : ""}" data-action="pick-group" aria-live="polite"><p class="tool-kicker">${esc(t("Group"))}</p><p class="tool-name" id="group-spin">${esc(tools.pickedGroup >= 0 ? t("Group {n}", { n: tools.pickedGroup + 1 }) : t("Pick a group"))}</p></button>` : `<p class="sub">${esc(t("Make groups, then pick one at random."))}</p>`}
+        ${leftoverBlock}`;
   const timerShown = tools.timerDraft ?? tools.timerSet;
   const timerMinutes = Math.floor(timerShown / 60);
   const timerSeconds = timerShown % 60;
@@ -2446,6 +2454,25 @@ function makeGroups(course) {
   if (bySize) tools.groupSize = count;
   else tools.groupCount = count;
   const shuffled = shuffle(students);
+  tools.groupLeftovers = [];
+  if (bySize && tools.groupSameSize) {
+    const full = Math.floor(students.length / count);
+    if (!full) {
+      tools.groups = [];
+      tools.groupLeftovers = shuffled.map((student) => student.id);
+      tools.pickedGroup = -1;
+      showToast("Not enough students for a full group.");
+      render();
+      return;
+    }
+    const groups = Array.from({ length: full }, () => []);
+    shuffled.slice(0, full * count).forEach((student, index) => groups[Math.floor(index / count)].push(student.id));
+    tools.groups = groups;
+    tools.groupLeftovers = shuffled.slice(full * count).map((student) => student.id);
+    tools.pickedGroup = -1;
+    render();
+    return;
+  }
   const groupTotal = bySize ? Math.ceil(students.length / count) : count;
   const groups = Array.from({ length: groupTotal }, () => []);
   if (bySize) {
@@ -7204,6 +7231,10 @@ function onChange(event) {
   if (target.id === "sort-fewest") {
     ui.sortFewest = target.checked;
     render();
+    return;
+  }
+  if (target.id === "group-same-size") {
+    tools.groupSameSize = target.checked;
     return;
   }
   if (target.id === "student-list-pick" && course && target.value) {

@@ -817,6 +817,8 @@ h2 { font-size: 1.05rem; }
 .tool-panel .group-card h3,
 .tool-panel .group-card ul { text-align: center; }
 .tool-panel .group-card ul { list-style-position: inside; padding-left: 0; }
+.tool-panel .group-same-size { justify-content: center; }
+.group-leftovers { width: 100%; }
 .tool-panel[hidden] { display: none; }
 .tool-panel p,
 .tool-panel label,
