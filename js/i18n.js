@@ -359,6 +359,7 @@ const FR = {
   "2 min": "2 min",
   "5 min": "5 min",
   "10 min": "10 min",
+  "30 min": "30 min",
   "Minutes": "Minutes",
   "Seconds": "Secondes",
   "Set Custom Time": "Régler une durée",
