@@ -23,23 +23,26 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=61";
-import { APP_VERSION } from "./version.js?v=13";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=63";
+import { APP_VERSION } from "./version.js?v=14";
 import {
   activateLicence,
   canCreateClass,
   completeCheckout,
   courseIsReadOnly,
+  deactivateLicenceDevice,
+  ensureDevice,
   entitlementState,
   extraClassSlots,
   fetchLicenceConfig,
   formatLicenceDate,
+  listLicenceDevices,
   openBillingPortal,
   recoverLicence,
   refreshStoredLicence,
   startCheckout,
   storedLicence,
-} from "./licence.js?v=3";
+} from "./licence.js?v=5";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1576,6 +1579,8 @@ function isNewEntryHash(hash) {
 
 let licenceConfig = null;
 let upgradePrompt = "";
+let licenceDevices = [];
+let licenceDeviceEmail = "";
 
 function licenceRecord() {
   return storedLicence();
@@ -1592,7 +1597,7 @@ function courseReadOnly(course) {
 const READONLY_OK_ACTIONS = new Set([
   "pick-course", "email-backup", "drive-pull", "show-out", "hall-reason",
   "google-sign-in", "import-folder-classes", "choose-drive-folder", "google-sign-out",
-  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence",
+  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence", "deactivate-device",
   "export-student-pdf", "calendar-shift", "calendar-day", "hall-day",
   "export-class-pdf", "export-class-excel",
   "pick-student", "student-mode", "shuffle-order", "group-mode-set", "reset-student-picks",
@@ -1624,6 +1629,97 @@ function licenceStatusCopy() {
   return t("Gather Plus ended on {date}. The first class stays editable. Extra classes stay readable and exportable, and are read-only.", { date });
 }
 
+function deviceWhen(stamp) {
+  const date = new Date(Number(stamp) * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(getLang() === "fr" ? "fr-CA" : "en-CA", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function deviceListHtml(devices = licenceDevices, email = "") {
+  const current = ensureDevice();
+  const rows = (devices || []).map((device) => {
+    const mine = device.id === current.id;
+    const when = deviceWhen(device.at);
+    return `<li class="licence-device">
+        <div>
+          <strong>${esc(device.label || t("Device"))}</strong>
+          ${mine ? ` <span class="licence-this-device">${esc(t("(This device)"))}</span>` : ""}
+          ${when ? `<p class="sub">${esc(t("Last used {date}", { date: when }))}</p>` : ""}
+        </div>
+        <button type="button" class="ghost" data-action="deactivate-device" data-device="${esc(device.id)}" data-email="${esc(email)}">${esc(t("Deactivate"))}</button>
+      </li>`;
+  }).join("");
+  const count = (devices || []).length;
+  const countCopy = count === 1
+    ? t("1 of {limit} devices active", { limit: 5 })
+    : t("{count} of {limit} devices active", { count, limit: 5 });
+  return `<div class="licence-devices">
+      <p class="licence-device-count">${esc(countCopy)}</p>
+      ${rows ? `<ul>${rows}</ul>` : `<p class="sub">${esc(t("No active devices are listed yet."))}</p>`}
+    </div>`;
+}
+
+async function loadLicenceDevices(email = "") {
+  licenceDeviceEmail = email || licenceDeviceEmail;
+  try {
+    const payload = await listLicenceDevices(licenceDeviceEmail);
+    licenceDevices = payload.devices || [];
+  } catch {
+    licenceDevices = [];
+  }
+  if (!licenceDevices.length) {
+    const record = licenceRecord();
+    const current = ensureDevice();
+    if (record?.payload?.device === current.id) {
+      licenceDevices = [{ id: current.id, label: current.label, at: Math.floor((record.savedAt || Date.now()) / 1000) }];
+    }
+  }
+  return licenceDevices;
+}
+
+async function showDeviceLimitDialog(error, retry) {
+  licenceDevices = error.devices || [];
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
+  modalEl.classList.add("licence-dialog");
+  modalEl.innerHTML = `<form method="dialog">
+      <h2>${esc(t("5 devices already active"))}</h2>
+      <p>${esc(t("This Gather Plus licence is already active on 5 devices. Deactivate one device to add this one."))}</p>
+      ${deviceListHtml(licenceDevices, licenceDeviceEmail)}
+      <menu class="stack-menu">
+        <button class="primary" value="retry" type="submit">${esc(t("Try Again"))}</button>
+        <button class="ghost" value="cancel" type="submit">${esc(t("Not Now"))}</button>
+      </menu>
+    </form>`;
+  if (!modalEl.open) modalEl.showModal();
+  modalEl.querySelectorAll("[data-action='deactivate-device']").forEach((button) => {
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      try {
+        const payload = await deactivateLicenceDevice(button.dataset.device, button.dataset.email || licenceDeviceEmail);
+        licenceDevices = payload.devices || [];
+        showDeviceLimitDialog({ devices: licenceDevices }, retry);
+      } catch (deactivateError) {
+        showToast(deactivateError.message || "That device could not be deactivated.", null, 5000);
+      }
+    });
+  });
+  modalEl.querySelector("form")?.addEventListener("submit", async (event) => {
+    if ((event.submitter?.value || "") !== "retry") return;
+    event.preventDefault();
+    modalEl.close();
+    if (retry) await retry();
+  });
+}
+
+async function handleLicenceError(error, retry) {
+  if (error?.code === "device_limit") {
+    licenceDeviceEmail = document.getElementById("licence-email")?.value || licenceDeviceEmail;
+    await showDeviceLimitDialog(error, retry);
+    return;
+  }
+  showToast(error.message || "That licence key is not valid.", null, 5000);
+}
+
 function licencePanel() {
   const record = licenceRecord();
   const key = record?.key || "";
@@ -1631,8 +1727,10 @@ function licencePanel() {
       <h2>${esc(t("Gather Plus"))}</h2>
       <p class="licence-status">${esc(licenceStatusCopy())}</p>
       <p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
+      <p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>
       ${key ? `<label class="field">${esc(t("Licence Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
       <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Licence Key"))}</button>` : ""}
+      ${deviceListHtml()}
       <label class="field">${esc(t("Enter a licence key"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
       <button type="button" class="primary full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
       <button type="button" class="primary full-button" data-action="subscribe-plus">${esc(t("Subscribe with Stripe"))}</button>
@@ -1686,10 +1784,20 @@ async function showUpgradeDialog(detail = "") {
       const note = document.getElementById("upgrade-licence-note");
       try {
         await activateLicence(key);
+        await loadLicenceDevices();
         modalEl.close();
         showToast("Gather Plus is active.");
         render();
       } catch (error) {
+        if (error.code === "device_limit") {
+          await showDeviceLimitDialog(error, async () => {
+            await activateLicence(key);
+            await loadLicenceDevices();
+            showToast("Gather Plus is active.");
+            render();
+          });
+          return;
+        }
         if (note) note.textContent = t(error.message || "That licence key is not valid.");
       }
     }
@@ -1748,9 +1856,19 @@ async function finishCheckoutReturn() {
   if (checkout !== "success" || !sessionId) return;
   try {
     const result = await completeCheckout(sessionId);
+    await loadLicenceDevices();
     render();
     await showLicenceReady(result);
   } catch (error) {
+    if (error.code === "device_limit") {
+      await showDeviceLimitDialog(error, async () => {
+        const result = await completeCheckout(sessionId);
+        await loadLicenceDevices();
+        render();
+        await showLicenceReady(result);
+      });
+      return;
+    }
     showToast(error.message || "Gather Plus could not be activated from checkout.", null, 5000);
   }
 }
@@ -6500,10 +6618,23 @@ async function onClick(event) {
   }
   if (action === "activate-licence") {
     const key = document.getElementById("licence-key-entry")?.value || "";
-    activateLicence(key).then((result) => {
+    const finish = async () => {
+      const result = await activateLicence(key);
+      await loadLicenceDevices();
       showToast(result.plus ? "Gather Plus is active." : "This licence has ended. The first class stays editable. Extra classes are read-only.");
       render();
-    }).catch((error) => showToast(error.message || "That licence key is not valid.", null, 5000));
+    };
+    finish().catch((error) => handleLicenceError(error, finish));
+    return;
+  }
+  if (action === "deactivate-device") {
+    const deviceId = target.dataset.device || "";
+    const email = target.dataset.email || document.getElementById("licence-email")?.value || "";
+    deactivateLicenceDevice(deviceId, email).then(async () => {
+      await loadLicenceDevices(email);
+      showToast(deviceId === ensureDevice().id ? "This device was deactivated." : "Device deactivated.");
+      render();
+    }).catch((error) => showToast(error.message || "That device could not be deactivated.", null, 5000));
     return;
   }
   if (action === "manage-plus") {
@@ -6514,10 +6645,13 @@ async function onClick(event) {
   }
   if (action === "recover-licence") {
     const email = document.getElementById("licence-email")?.value || "";
-    recoverLicence(email).then((result) => {
+    const finish = async () => {
+      const result = await recoverLicence(email);
+      await loadLicenceDevices(email);
       render();
       showLicenceReady(result);
-    }).catch((error) => showToast(error.message || "No Gather Plus licence was found for that email.", null, 5000));
+    };
+    finish().catch((error) => handleLicenceError(error, finish));
     return;
   }
   if (action === "export-student-pdf" && course) {
@@ -8344,8 +8478,10 @@ function start() {
   fetchLicenceConfig().then((config) => {
     licenceConfig = config;
   });
-  refreshStoredLicence().then(() => {
-    if (parseRoute().name === "setup") render();
+  refreshStoredLicence().then(async (record) => {
+    if (!record) showToast("This device is no longer active on the Gather Plus licence.");
+    await loadLicenceDevices();
+    if (parseRoute().name === "setup" || !record) render();
   });
   finishCheckoutReturn();
   if (!guideHidden() && !returningFromGoogle && !returningFromCheckout) requestAnimationFrame(() => showGuide(0));

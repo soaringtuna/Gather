@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -21,16 +22,20 @@ PLAN = "plus"
 KEY_PREFIX = "GTHR1"
 GRACE_SECONDS = 30 * 24 * 3600
 YEAR_SECONDS = 365 * 24 * 3600
+DEVICE_LIMIT = 5
+META_VALUE_LIMIT = 500
+DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 STRIPE_API = "https://api.stripe.com/v1"
-UA = "Gather/2.1"
+UA = "Gather/2.3"
 
 
 class LicenceError(Exception):
-    def __init__(self, message, status=400, code="invalid"):
+    def __init__(self, message, status=400, code="invalid", devices=None):
         super().__init__(message)
         self.message = message
         self.status = status
         self.code = code
+        self.devices = devices
 
 
 def env(name, default=""):
@@ -104,10 +109,128 @@ def canonical_payload(payload):
     return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
-def mint_licence(*, email, exp, customer="", subscription="", issued_at=None):
+def clean_device_id(value, required=True):
+    text = str(value or "").strip()
+    if not text:
+        if required:
+            raise LicenceError("This browser needs a device ID before Gather Plus can be activated.", 400, "invalid")
+        return ""
+    if not DEVICE_ID_RE.match(text):
+        raise LicenceError("That device ID is not valid.", 400, "invalid")
+    return text
+
+
+def clean_device_label(value):
+    text = re.sub(r"[|\r\n]+", " ", str(value or "")).strip()
+    return (text or "Device")[:40]
+
+
+def encode_device(device):
+    device_id = clean_device_id(device.get("id"))
+    label = clean_device_label(device.get("label"))
+    stamp = int(device.get("at") or time.time())
+    value = f"{device_id}|{label}|{stamp}"
+    while len(value) > META_VALUE_LIMIT and label:
+        label = label[:-1]
+        value = f"{device_id}|{label}|{stamp}"
+    if len(value) > META_VALUE_LIMIT:
+        raise LicenceError("The device record is too large for Stripe metadata.", 500, "invalid")
+    return value
+
+
+def decode_device(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    parts = text.split("|")
+    if len(parts) < 3:
+        return None
+    try:
+        device_id = clean_device_id(parts[0])
+        stamp = int(parts[-1])
+    except (LicenceError, ValueError):
+        return None
+    label = clean_device_label("|".join(parts[1:-1]))
+    return {"id": device_id, "label": label, "at": stamp}
+
+
+def devices_from_subscription(subscription):
+    metadata = (subscription or {}).get("metadata") or {}
+    found = []
+    seen = set()
+    for index in range(1, DEVICE_LIMIT + 1):
+        device = decode_device(metadata.get(f"gather_dev_{index}"))
+        if not device or device["id"] in seen:
+            continue
+        seen.add(device["id"])
+        found.append(device)
+    return found
+
+
+def device_metadata_fields(devices):
+    fields = {}
+    cleaned = []
+    seen = set()
+    for device in devices or []:
+        device_id = clean_device_id(device.get("id"))
+        if device_id in seen:
+            continue
+        seen.add(device_id)
+        cleaned.append({
+            "id": device_id,
+            "label": clean_device_label(device.get("label")),
+            "at": int(device.get("at") or time.time()),
+        })
+        if len(cleaned) >= DEVICE_LIMIT:
+            break
+    for index in range(1, DEVICE_LIMIT + 1):
+        key = f"metadata[gather_dev_{index}]"
+        fields[key] = encode_device(cleaned[index - 1]) if index <= len(cleaned) else ""
+    fields["metadata[gather_devices_set]"] = "1"
+    return fields, cleaned
+
+
+def save_subscription_devices(subscription_id, devices):
+    fields, cleaned = device_metadata_fields(devices)
+    updated = stripe_request("POST", f"/subscriptions/{subscription_id}", fields)
+    if isinstance(updated, dict):
+        updated["metadata"] = {
+            **((updated.get("metadata") or {})),
+            **{f"gather_dev_{index}": fields[f"metadata[gather_dev_{index}]"] for index in range(1, DEVICE_LIMIT + 1)},
+        }
+    return updated, cleaned
+
+
+def register_device(subscription, device_id, label, now=None):
+    device_id = clean_device_id(device_id)
+    label = clean_device_label(label)
+    stamp = int(now if now is not None else time.time())
+    devices = devices_from_subscription(subscription)
+    for device in devices:
+        if device["id"] == device_id:
+            device["label"] = label or device["label"]
+            device["at"] = stamp
+            if stripe_secret() and subscription.get("id"):
+                save_subscription_devices(subscription["id"], devices)
+            return devices
+    if len(devices) >= DEVICE_LIMIT:
+        raise LicenceError(
+            "This Gather Plus licence is already active on 5 devices. Deactivate one device to add this one.",
+            409,
+            "device_limit",
+            devices=devices,
+        )
+    devices.append({"id": device_id, "label": label, "at": stamp})
+    if stripe_secret() and subscription.get("id"):
+        save_subscription_devices(subscription["id"], devices)
+    return devices
+
+
+def mint_licence(*, email, exp, customer="", subscription="", device="", issued_at=None):
     now = int(issued_at if issued_at is not None else time.time())
     payload = {
         "customer": str(customer or ""),
+        "device": str(device or ""),
         "email": str(email or "").strip().lower(),
         "exp": int(exp),
         "iat": now,
@@ -178,6 +301,7 @@ def public_licence(payload, key, now=None):
         "graceUntil": exp + GRACE_SECONDS,
         "customer": payload.get("customer") or "",
         "subscription": payload.get("subscription") or "",
+        "device": payload.get("device") or "",
         "state": state,
         "plus": state in {"plus", "grace"},
     }
@@ -239,7 +363,7 @@ def load_subscription(subscription_id):
     return stripe_request("GET", f"/subscriptions/{subscription_id}")
 
 
-def mint_from_subscription(subscription, email=""):
+def mint_from_subscription(subscription, email="", device=""):
     customer = subscription.get("customer")
     if isinstance(customer, dict):
         email = email or customer.get("email") or ""
@@ -250,10 +374,24 @@ def mint_from_subscription(subscription, email=""):
         exp=exp,
         customer=str(customer or ""),
         subscription=str(subscription.get("id") or ""),
+        device=device,
     )
 
 
-def checkout_session_licence(session_id):
+def bind_subscription_device(subscription, device_id, label, email=""):
+    devices = []
+    if stripe_secret() and subscription.get("id") and device_id:
+        devices = register_device(subscription, device_id, label)
+        subscription = load_subscription(subscription["id"]) or subscription
+    key = mint_from_subscription(subscription, email=email, device=device_id)
+    payload = verify_signature(key)
+    result = public_licence(payload, key)
+    result["devices"] = devices or devices_from_subscription(subscription)
+    result["deviceLimit"] = DEVICE_LIMIT
+    return result
+
+
+def checkout_session_licence(session_id, device_id="", label=""):
     session_id = str(session_id or "").strip()
     if not session_id.startswith("cs_"):
         raise LicenceError("That checkout session is not valid.", 400, "invalid")
@@ -271,9 +409,8 @@ def checkout_session_licence(session_id):
     email = session.get("customer_details", {}).get("email") or session.get("customer_email") or ""
     if isinstance(customer, dict):
         email = email or customer.get("email") or ""
-    key = mint_from_subscription(subscription, email=email)
-    payload = verify_signature(key)
-    return public_licence(payload, key)
+    device_id = clean_device_id(device_id, required=bool(device_id) or True)
+    return bind_subscription_device(subscription, device_id, label, email=email)
 
 
 def create_checkout_session(success_url, cancel_url):
@@ -309,8 +446,9 @@ def create_portal_session(customer_id, return_url):
     return {"url": url}
 
 
-def refresh_licence(key, now=None):
+def refresh_licence(key, device_id="", label="", now=None):
     payload = verify_signature(key)
+    device_id = clean_device_id(device_id or payload.get("device") or "", required=True)
     subscription_id = payload.get("subscription") or ""
     if stripe_secret() and subscription_id:
         try:
@@ -318,13 +456,39 @@ def refresh_licence(key, now=None):
         except LicenceError:
             subscription = None
         if subscription_is_active(subscription or {}):
-            fresh = mint_from_subscription(subscription, email=payload.get("email") or "")
-            fresh_payload = verify_signature(fresh)
-            return public_licence(fresh_payload, fresh, now=now)
-    return public_licence(payload, key, now=now)
+            registered = {item["id"] for item in devices_from_subscription(subscription)}
+            if payload.get("device") and payload.get("device") != device_id and device_id not in registered and len(registered) >= DEVICE_LIMIT:
+                raise LicenceError(
+                    "This Gather Plus licence is already active on 5 devices. Deactivate one device to add this one.",
+                    409,
+                    "device_limit",
+                    devices=devices_from_subscription(subscription),
+                )
+            initialized = str(((subscription.get("metadata") or {}).get("gather_devices_set") or "")) == "1"
+            if payload.get("device") == device_id and initialized and device_id not in registered:
+                result = public_licence(payload, key, now=now)
+                result["plus"] = False
+                result["revoked"] = True
+                result["devices"] = devices_from_subscription(subscription)
+                result["deviceLimit"] = DEVICE_LIMIT
+                return result
+            return bind_subscription_device(subscription, device_id, label or "", email=payload.get("email") or "")
+    fresh = mint_licence(
+        email=payload.get("email") or "",
+        exp=payload.get("exp"),
+        customer=payload.get("customer") or "",
+        subscription=subscription_id,
+        device=device_id,
+        issued_at=payload.get("iat"),
+    )
+    fresh_payload = verify_signature(fresh)
+    result = public_licence(fresh_payload, fresh, now=now)
+    result["devices"] = [{"id": device_id, "label": clean_device_label(label), "at": int(time.time())}]
+    result["deviceLimit"] = DEVICE_LIMIT
+    return result
 
 
-def recover_licence(email):
+def recover_licence(email, device_id="", label=""):
     address = str(email or "").strip().lower()
     if "@" not in address or len(address) > 254:
         raise LicenceError("Enter the email address used at checkout.", 400, "invalid")
@@ -343,10 +507,60 @@ def recover_licence(email):
         })
         for subscription in subscriptions.get("data") or []:
             if subscription_is_active(subscription):
-                key = mint_from_subscription(subscription, email=address)
-                payload = verify_signature(key)
-                return public_licence(payload, key)
+                return bind_subscription_device(subscription, clean_device_id(device_id), label, email=address)
     raise LicenceError("No active Gather Plus subscription was found for that email.", 404, "not_found")
+
+
+def subscription_from_key_or_email(key="", email=""):
+    if key:
+        payload = verify_signature(key)
+        subscription_id = payload.get("subscription") or ""
+        if not subscription_id:
+            raise LicenceError("This licence key is missing a Stripe subscription.", 400, "invalid")
+        if not stripe_secret():
+            raise LicenceError("Stripe is not configured on this server.", 503, "unconfigured")
+        subscription = load_subscription(subscription_id)
+        return subscription, payload
+    address = str(email or "").strip().lower()
+    if "@" not in address or len(address) > 254:
+        raise LicenceError("Enter a licence key or the email address used at checkout.", 400, "invalid")
+    if not portal_ready():
+        raise LicenceError("Licence recovery is not configured on this server yet.", 503, "unconfigured")
+    found = stripe_request("GET", "/customers", {"email": address, "limit": "10"})
+    for customer in found.get("data") or []:
+        customer_id = customer.get("id") or ""
+        if not customer_id:
+            continue
+        subscriptions = stripe_request("GET", "/subscriptions", {
+            "customer": customer_id,
+            "status": "all",
+            "limit": "10",
+        })
+        for subscription in subscriptions.get("data") or []:
+            if subscription_is_active(subscription):
+                return subscription, {"email": address, "subscription": subscription.get("id") or ""}
+    raise LicenceError("No active Gather Plus subscription was found for that email.", 404, "not_found")
+
+
+def list_devices(key="", email=""):
+    if not stripe_secret():
+        return {"devices": [], "deviceLimit": DEVICE_LIMIT, "offline": True}
+    subscription, _payload = subscription_from_key_or_email(key, email)
+    return {
+        "devices": devices_from_subscription(subscription),
+        "deviceLimit": DEVICE_LIMIT,
+        "subscription": subscription.get("id") or "",
+    }
+
+
+def deactivate_device(device_id, key="", email=""):
+    device_id = clean_device_id(device_id)
+    if not stripe_secret():
+        raise LicenceError("Stripe is not configured on this server.", 503, "unconfigured")
+    subscription, _payload = subscription_from_key_or_email(key, email)
+    devices = [item for item in devices_from_subscription(subscription) if item["id"] != device_id]
+    save_subscription_devices(subscription.get("id"), devices)
+    return {"devices": devices, "deviceLimit": DEVICE_LIMIT, "removed": device_id}
 
 
 def verify_webhook(payload, header, secret=None, now=None, tolerance=300):
@@ -388,8 +602,6 @@ def webhook_licence(event):
     data = ((event or {}).get("data") or {}).get("object") or {}
     if kind == "checkout.session.completed":
         session_id = data.get("id") or ""
-        if session_id and stripe_secret():
-            return checkout_session_licence(session_id)
         return None
     if kind in {"customer.subscription.updated", "customer.subscription.created", "invoice.paid"}:
         subscription = data if data.get("object") == "subscription" else None

@@ -48,12 +48,13 @@ class LicenceSigningTests(unittest.TestCase):
         set_env(**self.previous)
 
     def test_mint_and_verify_round_trip(self):
-        key = licence.mint_licence(email="Teacher@School.ca", exp=2_000_000_000, customer="cus_1", subscription="sub_1")
+        key = licence.mint_licence(email="Teacher@School.ca", exp=2_000_000_000, customer="cus_1", subscription="sub_1", device="device-aaa-111")
         payload = licence.verify_signature(key)
         self.assertEqual(payload["email"], "teacher@school.ca")
         self.assertEqual(payload["plan"], "plus")
         self.assertEqual(payload["customer"], "cus_1")
         self.assertEqual(payload["subscription"], "sub_1")
+        self.assertEqual(payload["device"], "device-aaa-111")
         self.assertTrue(key.startswith("GTHR1."))
 
     def test_tampered_key_is_rejected(self):
@@ -82,29 +83,43 @@ class LicenceSigningTests(unittest.TestCase):
 
     def test_refresh_without_stripe_returns_signed_state(self):
         exp = int(time.time()) - 60
-        key = licence.mint_licence(email="a@b.ca", exp=exp, customer="cus_1", subscription="sub_1")
-        result = licence.refresh_licence(key)
+        key = licence.mint_licence(email="a@b.ca", exp=exp, customer="cus_1", subscription="sub_1", device="device-aaa-111")
+        result = licence.refresh_licence(key, "device-aaa-111", "Linux · Chrome")
         self.assertEqual(result["state"], "grace")
         self.assertTrue(result["plus"])
-        self.assertEqual(result["key"], key)
+        self.assertEqual(result["device"], "device-aaa-111")
 
     def test_refresh_updates_expiry_from_active_subscription(self):
-        key = licence.mint_licence(email="a@b.ca", exp=1_700_000_000, customer="cus_1", subscription="sub_1")
+        key = licence.mint_licence(email="a@b.ca", exp=1_700_000_000, customer="cus_1", subscription="sub_1", device="device-aaa-111")
         set_env(STRIPE_SECRET_KEY="sk_test_123")
+        store = {"metadata": {}}
 
         def fake_stripe(method, path, fields=None):
-            self.assertEqual(path, "/subscriptions/sub_1")
-            return {
-                "id": "sub_1",
-                "status": "active",
-                "customer": "cus_1",
-                "current_period_end": 2_100_000_000,
-            }
+            if method == "GET" and path == "/subscriptions/sub_1":
+                return {
+                    "id": "sub_1",
+                    "status": "active",
+                    "customer": "cus_1",
+                    "current_period_end": 2_100_000_000,
+                    "metadata": dict(store["metadata"]),
+                }
+            if method == "POST" and path == "/subscriptions/sub_1":
+                for name, value in (fields or {}).items():
+                    store["metadata"][name.replace("metadata[", "").replace("]", "")] = value
+                return {
+                    "id": "sub_1",
+                    "status": "active",
+                    "customer": "cus_1",
+                    "current_period_end": 2_100_000_000,
+                    "metadata": dict(store["metadata"]),
+                }
+            raise AssertionError((method, path))
 
         with patch("licence.stripe_request", side_effect=fake_stripe):
-            result = licence.refresh_licence(key)
+            result = licence.refresh_licence(key, "device-aaa-111", "Linux · Chrome")
         self.assertEqual(result["state"], "plus")
         self.assertEqual(result["exp"], 2_100_000_000)
+        self.assertEqual(result["device"], "device-aaa-111")
         self.assertNotEqual(result["key"], key)
 
     def test_checkout_requires_configuration(self):
@@ -115,6 +130,8 @@ class LicenceSigningTests(unittest.TestCase):
 
     def test_checkout_session_mints_licence(self):
         set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+
+        store = {"metadata": {}}
 
         def fake_stripe(method, path, fields=None):
             if path.startswith("/checkout/sessions/cs_test"):
@@ -128,15 +145,28 @@ class LicenceSigningTests(unittest.TestCase):
                         "status": "active",
                         "customer": "cus_9",
                         "current_period_end": 2_000_000_111,
+                        "metadata": dict(store["metadata"]),
                     },
+                }
+            if path == "/subscriptions/sub_9":
+                if method == "POST":
+                    for name, value in (fields or {}).items():
+                        store["metadata"][name.replace("metadata[", "").replace("]", "")] = value
+                return {
+                    "id": "sub_9",
+                    "status": "active",
+                    "customer": "cus_9",
+                    "current_period_end": 2_000_000_111,
+                    "metadata": dict(store["metadata"]),
                 }
             raise AssertionError(path)
 
         with patch("licence.stripe_request", side_effect=fake_stripe):
-            result = licence.checkout_session_licence("cs_test")
+            result = licence.checkout_session_licence("cs_test", "device-aaa-111", "iPad · Safari")
         self.assertTrue(result["plus"])
         self.assertEqual(result["email"], "teacher@school.ca")
         self.assertEqual(result["subscription"], "sub_9")
+        self.assertEqual(result["device"], "device-aaa-111")
         licence.verify_signature(result["key"])
 
     def test_webhook_signature_and_replay_window(self):
@@ -219,11 +249,11 @@ class LicenceHttpTests(unittest.TestCase):
         self.assertIn("not configured", payload["message"])
 
     def test_activate_valid_and_invalid_keys(self):
-        key = licence.mint_licence(email="a@b.ca", exp=int(time.time()) + 3600, customer="cus_1")
+        key = licence.mint_licence(email="a@b.ca", exp=int(time.time()) + 3600, customer="cus_1", device="device-aaa-111")
         status, payload = self.request(
             "/api/licence/activate",
             method="POST",
-            body={"key": key},
+            body={"key": key, "deviceId": "device-aaa-111", "deviceLabel": "Linux · Chrome"},
             headers={"X-Requested-With": "gather"},
         )
         self.assertEqual(status, 200)
@@ -239,11 +269,11 @@ class LicenceHttpTests(unittest.TestCase):
         self.assertEqual(payload["error"], "invalid")
 
     def test_expired_key_past_grace_is_not_plus(self):
-        key = licence.mint_licence(email="a@b.ca", exp=int(time.time()) - licence.GRACE_SECONDS - 10)
+        key = licence.mint_licence(email="a@b.ca", exp=int(time.time()) - licence.GRACE_SECONDS - 10, device="device-aaa-111")
         status, payload = self.request(
             "/api/licence/activate",
             method="POST",
-            body={"key": key},
+            body={"key": key, "deviceId": "device-aaa-111", "deviceLabel": "Linux · Chrome"},
             headers={"X-Requested-With": "gather"},
         )
         self.assertEqual(status, 200)
@@ -279,6 +309,115 @@ class LicenceHttpTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as raised:
             urlopen(request, timeout=5)
         self.assertEqual(raised.exception.code, 400)
+
+
+class DeviceLimitTests(unittest.TestCase):
+    def setUp(self):
+        self.previous = {key: os.environ.get(key) for key in (
+            "LICENCE_SIGNING_SECRET",
+            "STRIPE_SECRET_KEY",
+            "STRIPE_PRICE_ID",
+            "STRIPE_WEBHOOK_SECRET",
+        )}
+        set_env(
+            LICENCE_SIGNING_SECRET=SECRET,
+            STRIPE_SECRET_KEY="sk_test_123",
+            STRIPE_PRICE_ID="price_123",
+            STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET,
+        )
+        self.store = {
+            "id": "sub_1",
+            "status": "active",
+            "customer": "cus_1",
+            "current_period_end": int(time.time()) + 86400,
+            "metadata": {},
+        }
+
+    def tearDown(self):
+        set_env(**self.previous)
+
+    def fake_stripe(self, method, path, fields=None):
+        if method == "GET" and path == "/subscriptions/sub_1":
+            return {
+                **self.store,
+                "metadata": dict(self.store["metadata"]),
+            }
+        if method == "POST" and path == "/subscriptions/sub_1":
+            for name, value in (fields or {}).items():
+                self.store["metadata"][name.replace("metadata[", "").replace("]", "")] = value
+            return {
+                **self.store,
+                "metadata": dict(self.store["metadata"]),
+            }
+        raise AssertionError((method, path, fields))
+
+    def register(self, device_id, label="Device"):
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            return licence.register_device(self.store, device_id, label)
+
+    def test_register_up_to_five_devices_and_reject_sixth(self):
+        for index in range(1, 6):
+            devices = self.register(f"device-{index:03d}-xxxx", f"Device {index}")
+            self.assertEqual(len(devices), index)
+        with self.assertRaises(licence.LicenceError) as raised:
+            self.register("device-006-xxxx", "Device 6")
+        self.assertEqual(raised.exception.code, "device_limit")
+        self.assertEqual(len(raised.exception.devices), 5)
+
+    def test_deactivate_frees_a_slot(self):
+        for index in range(1, 6):
+            self.register(f"device-{index:03d}-xxxx", f"Device {index}")
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            result = licence.deactivate_device("device-003-xxxx", key=licence.mint_licence(
+                email="a@b.ca",
+                exp=int(time.time()) + 3600,
+                customer="cus_1",
+                subscription="sub_1",
+                device="device-001-xxxx",
+            ))
+        self.assertEqual(len(result["devices"]), 4)
+        devices = self.register("device-006-xxxx", "Device 6")
+        self.assertEqual(len(devices), 5)
+        self.assertIn("device-006-xxxx", {item["id"] for item in devices})
+
+    def test_activate_remints_key_for_a_new_device(self):
+        first = None
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            first = licence.refresh_licence(
+                licence.mint_licence(email="a@b.ca", exp=int(time.time()) + 3600, customer="cus_1", subscription="sub_1", device="device-aaa-111"),
+                "device-aaa-111",
+                "Mac · Safari",
+            )
+            second = licence.refresh_licence(first["key"], "device-bbb-222", "Windows · Chrome")
+        self.assertEqual(second["device"], "device-bbb-222")
+        self.assertNotEqual(second["key"], first["key"])
+        payload = licence.verify_signature(second["key"])
+        self.assertEqual(payload["device"], "device-bbb-222")
+        self.assertEqual({item["id"] for item in second["devices"]}, {"device-aaa-111", "device-bbb-222"})
+
+    def test_revoked_device_loses_entitlement_on_refresh(self):
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            minted = licence.refresh_licence(
+                licence.mint_licence(email="a@b.ca", exp=int(time.time()) + 3600, customer="cus_1", subscription="sub_1", device="device-aaa-111"),
+                "device-aaa-111",
+                "Mac · Safari",
+            )
+            licence.deactivate_device("device-aaa-111", key=minted["key"])
+            refreshed = licence.refresh_licence(minted["key"], "device-aaa-111", "Mac · Safari")
+        self.assertTrue(refreshed["revoked"])
+        self.assertFalse(refreshed["plus"])
+
+    def test_metadata_values_stay_within_stripe_limit(self):
+        long_label = "X" * 600
+        encoded = licence.encode_device({"id": "device-aaa-111", "label": long_label, "at": 1_700_000_000})
+        self.assertLessEqual(len(encoded), licence.META_VALUE_LIMIT)
+        fields, cleaned = licence.device_metadata_fields([
+            {"id": f"device-{index:03d}-xxxx", "label": long_label, "at": 1_700_000_000}
+            for index in range(1, 7)
+        ])
+        self.assertEqual(len(cleaned), 5)
+        for index in range(1, 6):
+            self.assertLessEqual(len(fields[f"metadata[gather_dev_{index}]"]), licence.META_VALUE_LIMIT)
 
 
 if __name__ == "__main__":

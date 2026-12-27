@@ -30,6 +30,8 @@ from licence import (
     config_payload,
     create_checkout_session,
     create_portal_session,
+    deactivate_device,
+    list_devices,
     recover_licence,
     refresh_licence,
     verify_signature,
@@ -702,7 +704,11 @@ class Handler(SimpleHTTPRequestHandler):
         return payload if isinstance(payload, dict) else None
 
     def licence_error(self, error):
-        return self.send_json(error.status, {"error": error.code, "message": error.message})
+        payload = {"error": error.code, "message": error.message}
+        if error.devices is not None:
+            payload["devices"] = error.devices
+            payload["deviceLimit"] = 5
+        return self.send_json(error.status, payload)
 
     def app_base(self):
         return (os.environ.get("APP_BASE_URL") or self.public_base()).rstrip("/")
@@ -710,10 +716,13 @@ class Handler(SimpleHTTPRequestHandler):
     def licence_config(self):
         self.send_json(200, config_payload())
 
-    def licence_session(self, query):
-        session_id = (query.get("session_id") or [""])[0]
+    def licence_session(self, query, body=None):
+        payload = body or {}
+        session_id = payload.get("session_id") or (query.get("session_id") or [""])[0]
+        device_id = payload.get("deviceId") or (query.get("device_id") or [""])[0]
+        label = payload.get("deviceLabel") or (query.get("device_label") or [""])[0]
         try:
-            self.send_json(200, checkout_session_licence(session_id))
+            self.send_json(200, checkout_session_licence(session_id, device_id, label))
         except LicenceError as error:
             self.licence_error(error)
 
@@ -733,7 +742,11 @@ class Handler(SimpleHTTPRequestHandler):
         if body is None:
             return self.send_json(400, {"error": "invalid", "message": "Send a licence key."})
         try:
-            payload = refresh_licence(str(body.get("key") or ""))
+            payload = refresh_licence(
+                str(body.get("key") or ""),
+                str(body.get("deviceId") or ""),
+                str(body.get("deviceLabel") or ""),
+            )
         except LicenceError as error:
             return self.licence_error(error)
         self.send_json(200, payload)
@@ -754,7 +767,35 @@ class Handler(SimpleHTTPRequestHandler):
         if body is None:
             return self.send_json(400, {"error": "invalid", "message": "Enter the email address used at checkout."})
         try:
-            payload = recover_licence(str(body.get("email") or ""))
+            payload = recover_licence(
+                str(body.get("email") or ""),
+                str(body.get("deviceId") or ""),
+                str(body.get("deviceLabel") or ""),
+            )
+        except LicenceError as error:
+            return self.licence_error(error)
+        self.send_json(200, payload)
+
+    def licence_devices(self):
+        body = self.read_json()
+        if body is None:
+            return self.send_json(400, {"error": "invalid", "message": "Send a licence key or checkout email."})
+        try:
+            payload = list_devices(str(body.get("key") or ""), str(body.get("email") or ""))
+        except LicenceError as error:
+            return self.licence_error(error)
+        self.send_json(200, payload)
+
+    def licence_deactivate(self):
+        body = self.read_json()
+        if body is None:
+            return self.send_json(400, {"error": "invalid", "message": "Send a device to deactivate."})
+        try:
+            payload = deactivate_device(
+                str(body.get("deviceId") or body.get("removeId") or ""),
+                str(body.get("key") or ""),
+                str(body.get("email") or ""),
+            )
         except LicenceError as error:
             return self.licence_error(error)
         self.send_json(200, payload)
@@ -903,6 +944,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.licence_portal()
             if parsed.path == "/api/licence/recover":
                 return self.licence_recover()
+            if parsed.path == "/api/licence/session":
+                body = self.read_json()
+                if body is None:
+                    return self.send_json(400, {"error": "invalid", "message": "That checkout session is not valid."})
+                return self.licence_session({}, body)
+            if parsed.path == "/api/licence/devices":
+                return self.licence_devices()
+            if parsed.path == "/api/licence/deactivate":
+                return self.licence_deactivate()
             return self.send_json(404, {"error": "not_found"})
         if not parsed.path.startswith("/api/google/") or self.headers.get("X-Requested-With") != "gather":
             return self.send_json(403, {"error": "forbidden"})

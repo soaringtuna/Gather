@@ -1856,6 +1856,12 @@ body.is-report-print .report-root { display: block; }
 .licence-panel h2, #modal.licence-dialog h2 { margin: 0; font-size: 1.25rem; }
 .licence-panel .licence-status { margin: 0; font-weight: 650; }
 .licence-panel textarea { min-height: 72px; resize: vertical; }
+.licence-devices { display: flex; flex-direction: column; gap: 8px; }
+.licence-devices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.licence-device { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #c5cad1; }
+.licence-device p { margin: 2px 0 0; }
+.licence-device-count { margin: 0; font-weight: 650; }
+.licence-this-device, .licence-device .sub { color: #3c434d; }
 #modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
 #modal.licence-dialog textarea { width: 100%; min-height: 72px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
