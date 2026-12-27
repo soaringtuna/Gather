@@ -892,6 +892,8 @@ button.tool-stage { width: 100%; border: 0; }
   padding: 12px 20px;
 }
 .banner p { margin: 0; }
+.readonly-banner { margin: 0 0 12px; background: #fff7ed; border-color: #fdba74; }
+.readonly-banner .primary { flex: none; }
 .row, .split { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .entry-switch { display: flex; flex-direction: column; }
 .entry-mode,
@@ -1850,6 +1852,18 @@ body.is-report-print .report-root { display: block; }
   text-decoration: underline;
   cursor: pointer;
 }
+.licence-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid #c5cad1; }
+.licence-panel h2, #modal.licence-dialog h2 { margin: 0; font-size: 1.25rem; }
+.licence-panel .licence-status { margin: 0; font-weight: 650; }
+.licence-panel textarea { min-height: 72px; resize: vertical; }
+.licence-devices { display: flex; flex-direction: column; gap: 8px; }
+.licence-devices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.licence-device { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #c5cad1; }
+.licence-device p { margin: 2px 0 0; }
+.licence-device-count { margin: 0; font-weight: 650; }
+.licence-this-device, .licence-device .sub { color: #3c434d; }
+#modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
+#modal.licence-dialog textarea { width: 100%; min-height: 72px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
 #modal.drive-folder { width: min(520px, calc(100vw - 24px)); }
 .drive-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-weight: 650; }
