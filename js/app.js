@@ -23,8 +23,22 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=58";
-import { APP_VERSION } from "./version.js?v=11";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=60";
+import { APP_VERSION } from "./version.js?v=12";
+import {
+  activateLicence,
+  canCreateClass,
+  completeCheckout,
+  entitlementState,
+  extraClassSlots,
+  fetchLicenceConfig,
+  formatLicenceDate,
+  openBillingPortal,
+  recoverLicence,
+  refreshStoredLicence,
+  startCheckout,
+  storedLicence,
+} from "./licence.js?v=2";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -856,6 +870,7 @@ async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
     noteDriveSync();
     setSyncStatus("saved");
     if (savedClasses.added || db.courses.length !== beforeCount) render();
+    if (upgradePrompt) showUpgradeDialog(upgradePrompt);
     if (announce) showToast(t("Class saved to {name}.", { name: folder.name }));
   } catch (error) {
     if (syncGeneration === generation) setSyncStatus("error");
@@ -1558,10 +1573,169 @@ function isNewEntryHash(hash) {
   return parts[0] === "c" && parts[2] === "capture" && Boolean(parts[3]) && !parts[4];
 }
 
+let licenceConfig = null;
+let upgradePrompt = "";
+
+function licenceRecord() {
+  return storedLicence();
+}
+
+function classLimitReached() {
+  return !canCreateClass(db.courses.length, licenceRecord());
+}
+
+function licenceStatusCopy() {
+  const record = licenceRecord();
+  if (!record) return t("Free: 1 class with every Gather feature.");
+  const state = entitlementState(record.payload);
+  const date = formatLicenceDate(record.payload.exp);
+  if (state === "plus") return t("Gather Plus is active until {date}.", { date });
+  if (state === "grace") return t("Gather Plus ended on {date}. A 30-day offline grace period is keeping unlimited classes open.", { date });
+  return t("Gather Plus ended on {date}. Existing classes stay readable, editable, and exportable.", { date });
+}
+
+function licencePanel() {
+  const record = licenceRecord();
+  const key = record?.key || "";
+  return `<section class="licence-panel">
+      <h2>${esc(t("Gather Plus"))}</h2>
+      <p class="licence-status">${esc(licenceStatusCopy())}</p>
+      <p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
+      ${key ? `<label class="field">${esc(t("Licence Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
+      <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Licence Key"))}</button>` : ""}
+      <label class="field">${esc(t("Enter a licence key"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
+      <button type="button" class="primary full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
+      <button type="button" class="primary full-button" data-action="subscribe-plus">${esc(t("Subscribe with Stripe"))}</button>
+      <button type="button" class="ghost full-button" data-action="manage-plus" ${record ? "" : "disabled"}>${esc(t("Manage Subscription"))}</button>
+      <label class="field">${esc(t("Find a licence by checkout email"))}<input id="licence-email" type="email" placeholder="name@school.ca" /></label>
+      <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
+    </section>`;
+}
+
+function allowedIncomingCourses(incoming) {
+  const extra = coursesOnlyInFolder(db.courses, incoming);
+  const slots = extraClassSlots(db.courses.length, licenceRecord());
+  if (extra.length <= slots) return { allowed: incoming, held: [] };
+  const keep = new Set(extra.slice(0, Number.isFinite(slots) ? slots : extra.length));
+  return {
+    allowed: incoming.filter((course) => !extra.includes(course) || keep.has(course)),
+    held: extra.filter((course) => !keep.has(course)),
+  };
+}
+
+async function showUpgradeDialog(detail = "") {
+  upgradePrompt = detail || upgradePrompt;
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
+  modalEl.classList.add("licence-dialog");
+  const extra = upgradePrompt ? `<p>${esc(upgradePrompt)}</p>` : "";
+  modalEl.innerHTML = `<form method="dialog" data-licence-form>
+      <h2>${esc(t("Gather Plus"))}</h2>
+      <p>${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
+      ${extra}
+      <p class="sub">${esc(t("If a licence ends, every class already on this device stays readable, editable, and exportable."))}</p>
+      <label class="field">${esc(t("Enter a licence key"))}<textarea id="upgrade-licence-key" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
+      <p class="sub" id="upgrade-licence-note"></p>
+      <menu class="stack-menu">
+        <button class="primary" value="subscribe" type="submit">${esc(t("Subscribe with Stripe"))}</button>
+        <button class="primary" value="activate" type="submit">${esc(t("Activate Licence"))}</button>
+        <button class="ghost" value="cancel" type="submit">${esc(t("Not Now"))}</button>
+      </menu>
+    </form>`;
+  if (!modalEl.open) modalEl.showModal();
+  const form = modalEl.querySelector("form");
+  form?.addEventListener("submit", async (event) => {
+    const choice = event.submitter?.value || modalEl.returnValue;
+    if (choice === "subscribe") {
+      event.preventDefault();
+      await beginPlusCheckout();
+      return;
+    }
+    if (choice === "activate") {
+      event.preventDefault();
+      const key = document.getElementById("upgrade-licence-key")?.value || "";
+      const note = document.getElementById("upgrade-licence-note");
+      try {
+        await activateLicence(key);
+        modalEl.close();
+        showToast("Gather Plus is active.");
+        render();
+      } catch (error) {
+        if (note) note.textContent = t(error.message || "That licence key is not valid.");
+      }
+    }
+  });
+  modalEl.addEventListener("close", () => {
+    modalEl.classList.remove("licence-dialog");
+    upgradePrompt = "";
+  }, { once: true });
+}
+
+async function beginPlusCheckout() {
+  try {
+    const session = await startCheckout();
+    location.href = session.url;
+  } catch (error) {
+    showToast(error.message || "Gather Plus checkout is not available yet.", null, 5000);
+  }
+}
+
+async function showLicenceReady(result) {
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
+  modalEl.classList.add("licence-dialog");
+  modalEl.innerHTML = `<form method="dialog">
+      <h2>${esc(t("Gather Plus is active."))}</h2>
+      <p>${esc(t("Copy this licence key and keep it somewhere safe. You can use it on another device."))}</p>
+      <label class="field">${esc(t("Licence Key"))}<textarea readonly rows="4">${esc(result.key || "")}</textarea></label>
+      <menu class="stack-menu">
+        <button class="primary" value="copy" type="submit">${esc(t("Copy Licence Key"))}</button>
+        <button class="ghost" value="ok" type="submit">${esc(t("Close"))}</button>
+      </menu>
+    </form>`;
+  if (!modalEl.open) modalEl.showModal();
+  modalEl.querySelector("form")?.addEventListener("submit", async (event) => {
+    if ((event.submitter?.value || "") !== "copy") return;
+    event.preventDefault();
+    try {
+      await navigator.clipboard.writeText(result.key || "");
+      showToast("Licence key copied.");
+    } catch {
+      showToast("Copy the licence key from the box.");
+    }
+  });
+  modalEl.addEventListener("close", () => modalEl.classList.remove("licence-dialog"), { once: true });
+}
+
+async function finishCheckoutReturn() {
+  const params = new URLSearchParams(location.search);
+  const checkout = params.get("checkout") || "";
+  const sessionId = params.get("session_id") || "";
+  if (!checkout) return;
+  history.replaceState(null, "", `${location.pathname}${location.hash || ""}`);
+  if (checkout === "cancel") {
+    showToast("Checkout was cancelled.");
+    return;
+  }
+  if (checkout !== "success" || !sessionId) return;
+  try {
+    const result = await completeCheckout(sessionId);
+    render();
+    await showLicenceReady(result);
+  } catch (error) {
+    showToast(error.message || "Gather Plus could not be activated from checkout.", null, 5000);
+  }
+}
+
 function render() {
   aligningWheels = true;
   settleRoute();
-  const route = parseRoute();
+  let route = parseRoute();
+  if (route.name === "new" && classLimitReached()) {
+    const course = courseById(db.lastCourseId) || db.courses[0];
+    place(course ? hrefFor(course.id, "setup") : "#/setup");
+    route = parseRoute();
+    upgradePrompt = t("Another class needs Gather Plus.");
+    requestAnimationFrame(() => showUpgradeDialog(upgradePrompt));
+  }
   const hash = location.hash;
   const previousHash = paintedHash;
   if (hash !== previousHash && route.name === "capture" && !route.entryId) scrollLevelsToTop = true;
@@ -4101,7 +4275,7 @@ function studentReportPage(course, student) {
     ? ` ${t(summary.behaviour.length === 1 ? "{count} behaviour entry is listed separately and not included in the average." : "{count} behaviour entries are listed separately and not included in the average.", { count: summary.behaviour.length })}`
     : "";
   return `<article class="report-page">
-    <p class="report-brand">GATHERED</p>
+    <p class="report-brand">Gather</p>
     <h1>${esc(studentName(student))}</h1>
     <p class="report-meta">${esc(classReportLine(course))}</p>
     <h2>${esc(t("Levels"))}</h2>
@@ -5095,6 +5269,7 @@ function renderSetup(course) {
       </select>
     </label>
     <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
+    ${licencePanel()}
     <p class="sub address-note">${esc(t("This copy of Gather is open at {address}. A sign-in and the class data saved in the browser stay on this address. Another Gather address keeps its own sign-in and its own class data.", { address: location.origin }))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">
@@ -5513,13 +5688,21 @@ async function recoverClassFiles(token, folderId) {
 function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = null } = {}) {
   if (!remoteCourses.length) return 0;
   if (!includeNew && coursesOnlyInFolder(db.courses, remoteCourses).length === remoteCourses.length) return 0;
+  let incoming = remoteCourses;
+  let held = [];
+  if (includeNew) {
+    const limited = allowedIncomingCourses(remoteCourses);
+    incoming = limited.allowed;
+    held = limited.held;
+    if (newCourses) newCourses = allowedIncomingCourses(newCourses).allowed;
+  }
   const before = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
   const email = db.backupEmail;
   const last = db.lastCourseId;
   const ready = db.ready;
   db = normalizeState({
     ...db,
-    courses: mergeCourses(db.courses, remoteCourses, { includeNew, newCourses }),
+    courses: mergeCourses(db.courses, incoming, { includeNew, newCourses }),
     lastCourseId: last,
     backupEmail: email,
   });
@@ -5528,6 +5711,9 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
   reapplyRestoredEntries();
   saveLocal();
   const after = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
+  if (held.length) {
+    upgradePrompt = t("{count} more classes are in the Google folder. Subscribe to Gather Plus to add them.", { count: held.length });
+  }
   return Math.max(0, after - before);
 }
 
@@ -5726,6 +5912,7 @@ async function importClassesFromFolder() {
     showToast(selected.length === 1 ? "Imported {name} from {folder}." : "Imported {count} classes from {folder}.", selected.length === 1 ? { name: folderClassLabel(selected[0]), folder: folder.name } : { count: selected.length, folder: folder.name });
     setSyncStatus(before);
     render();
+    if (upgradePrompt) showUpgradeDialog(upgradePrompt);
   } catch (error) {
     showToast(error.message || "The class files could not be read.");
     setSyncStatus("error");
@@ -6152,6 +6339,7 @@ async function drivePull({ stay = false } = {}) {
     showToast(message);
     const place = stay ? window.scrollY : 0;
     render();
+    if (upgradePrompt) showUpgradeDialog(upgradePrompt);
     if (stay) requestAnimationFrame(() => window.scrollTo(0, place));
   } catch (error) {
     showToast(error.message || "The class files could not be read.");
@@ -6252,6 +6440,34 @@ async function onClick(event) {
     return;
   }
   if (action === "import") return importEl.click();
+  if (action === "subscribe-plus") return beginPlusCheckout();
+  if (action === "copy-licence") {
+    const key = storedLicence()?.key || document.getElementById("licence-key-copy")?.value || "";
+    navigator.clipboard.writeText(key).then(() => showToast("Licence key copied.")).catch(() => showToast("Copy the licence key from the box."));
+    return;
+  }
+  if (action === "activate-licence") {
+    const key = document.getElementById("licence-key-entry")?.value || "";
+    activateLicence(key).then((result) => {
+      showToast(result.plus ? "Gather Plus is active." : "This licence has ended. Existing classes stay available.");
+      render();
+    }).catch((error) => showToast(error.message || "That licence key is not valid.", null, 5000));
+    return;
+  }
+  if (action === "manage-plus") {
+    openBillingPortal().then((payload) => {
+      location.href = payload.url;
+    }).catch((error) => showToast(error.message || "The subscription page could not be opened.", null, 5000));
+    return;
+  }
+  if (action === "recover-licence") {
+    const email = document.getElementById("licence-email")?.value || "";
+    recoverLicence(email).then((result) => {
+      render();
+      showLicenceReady(result);
+    }).catch((error) => showToast(error.message || "No Gather Plus licence was found for that email.", null, 5000));
+    return;
+  }
   if (action === "export-student-pdf" && course) {
     const student = studentById(course, target.dataset.student);
     if (student) exportReports(course, [student]);
@@ -6899,6 +7115,10 @@ function onSubmit(event) {
     return;
   }
   if (action === "create-course") {
+    if (classLimitReached()) {
+      showUpgradeDialog(t("Another class needs Gather Plus."));
+      return;
+    }
     const code = catalogueCode(data.get("code")) || catalogueCode(document.getElementById("code-search")?.value);
     const catalogue = findOntarioCourse(code);
     const created = normalizeCourse({
@@ -7578,12 +7798,17 @@ async function onImport(event) {
       incoming = normalizeState(parsed).courses;
     }
     if (!incoming.length) throw new Error("missing");
+    const limited = allowedIncomingCourses(incoming);
     const label = incoming.length === 1 ? (incoming[0].code || incoming[0].name || "this class") : `${incoming.length} classes`;
     const ok = await confirmAction(`Update ${label} from this file? Other classes on this device stay.`, "Import");
     if (!ok) return;
+    if (!limited.allowed.length) {
+      showUpgradeDialog(t("This backup has more than 1 class. The file is unchanged. Subscribe to Gather Plus to import every class."));
+      return;
+    }
     const order = db.courses.map((course) => course.id);
     const merged = new Map(db.courses.map((course) => [course.id, course]));
-    for (const course of incoming) {
+    for (const course of limited.allowed) {
       merged.set(course.id, course);
       if (!order.includes(course.id)) order.push(course.id);
     }
@@ -7594,6 +7819,9 @@ async function onImport(event) {
     location.hash = db.lastCourseId ? hrefFor(db.lastCourseId, keptTab) : "#/";
     showToast("Backup imported.");
     render();
+    if (limited.held.length) {
+      showUpgradeDialog(t("Imported the classes this free copy can keep. {count} more classes are still in the zip file. Subscribe to Gather Plus, then import the file again.", { count: limited.held.length }));
+    }
   } catch {
     showToast("That file is not a Gather class zip.");
   }
@@ -8037,7 +8265,15 @@ function start() {
   const returningFromGoogle = googleAuthReturning();
   restoreSetupTab();
   render();
-  if (!guideHidden() && !returningFromGoogle) requestAnimationFrame(() => showGuide(0));
+  const returningFromCheckout = new URLSearchParams(location.search).has("checkout");
+  fetchLicenceConfig().then((config) => {
+    licenceConfig = config;
+  });
+  refreshStoredLicence().then(() => {
+    if (parseRoute().name === "setup") render();
+  });
+  finishCheckoutReturn();
+  if (!guideHidden() && !returningFromGoogle && !returningFromCheckout) requestAnimationFrame(() => showGuide(0));
   else {
     guideSettled = true;
     maybeRemindBackup();

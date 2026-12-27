@@ -1,0 +1,52 @@
+# Gather Plus Stripe setup
+
+Gather Plus is a CA$20/year subscription for unlimited classes. One class stays free with every feature. Gather has no database: after Checkout, the server mints a signed licence key that the browser stores in `localStorage`.
+
+Payments are separate from Google Sign-In and Drive sync.
+
+## Render environment variables
+
+Set these on the Gather web service:
+
+| Variable | Purpose |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Stripe secret key (`sk_live_...` or `sk_test_...`) |
+| `STRIPE_PRICE_ID` | Recurring Price ID for CA$20 CAD / year (`price_...`) |
+| `STRIPE_WEBHOOK_SECRET` | Webhook signing secret (`whsec_...`) |
+| `LICENCE_SIGNING_SECRET` | Long random string used to sign licence keys. Keep it stable; changing it invalidates existing keys. |
+| `APP_BASE_URL` | Public site URL with no trailing slash, for example `https://www.gather-ed.ca` |
+
+`PUBLIC_URL` is already used for Google OAuth. If `APP_BASE_URL` is empty, Gather falls back to `PUBLIC_URL` or the request host.
+
+Until `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `LICENCE_SIGNING_SECRET` are set, checkout returns a clear “not configured” message and the free 1-class app still works.
+
+## Stripe Dashboard steps
+
+1. Create a Product named **Gather Plus**.
+2. Add a recurring Price: **20.00 CAD**, billing period **Yearly**. Copy the Price ID into `STRIPE_PRICE_ID`.
+3. Enable the Customer Portal (Settings → Billing → Customer portal) so teachers can update a card or cancel.
+4. Add a webhook endpoint:
+   - URL: `https://www.gather-ed.ca/api/stripe/webhook` (use the real `APP_BASE_URL`)
+   - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`
+   - Copy the signing secret into `STRIPE_WEBHOOK_SECRET`
+5. In Checkout settings, keep cards enabled. Optional: turn on promotion codes if you want them; Gather Checkout already allows promotion codes.
+6. Deploy or restart the Render service after saving the environment variables.
+
+## What the teacher sees
+
+- Free use: 1 class, all features.
+- A second class opens the Gather Plus dialog with Stripe Checkout and a licence-key field.
+- After Checkout, Gather activates Plus in that browser and shows a copyable licence key.
+- Setup → Settings shows status, expiry, the key, Subscribe, Manage Subscription, and Find Licence by checkout email.
+- If a licence expires, existing classes stay readable, editable, and exportable. A 30-day offline grace period follows the expiry date.
+
+## Local check
+
+```bash
+export LICENCE_SIGNING_SECRET=dev-only-secret
+python3 serve.py
+python3 -m unittest tests.test_licence -v
+node tests/test_licence_client.mjs
+```
+
+Use Stripe test keys while trying Checkout. The webhook needs the Stripe CLI or a public HTTPS URL.

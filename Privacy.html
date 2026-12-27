@@ -18,7 +18,7 @@
   <body>
     <main>
       <h1>Privacy Policy for Gather</h1>
-      <p><strong>Effective Date:</strong> December 24, 2026</p>
+      <p><strong>Effective Date:</strong> December 27, 2026</p>
       <p><strong>App URL:</strong> <a href="https://www.gather-ed.ca">https://www.gather-ed.ca</a></p>
       <p><strong>Contact:</strong> <a href="mailto:marc.andre.filion@gmail.com">marc.andre.filion@gmail.com</a></p>
 
@@ -41,14 +41,22 @@
       <p>The random-word tool can ask an outside dictionary service for words. That request asks for words only. It does not include class records.</p>
       <p>The page also loads fonts from Google Fonts.</p>
 
-      <h2>5. Choices</h2>
+      <h2>5. Gather Plus and Stripe</h2>
+      <p>One class is free. Gather Plus is an optional annual licence for unlimited classes. Payment is processed by Stripe. Gather does not store card numbers.</p>
+      <p>When a teacher subscribes, Stripe collects the payment details and the email address used at checkout. Gather’s server uses that Stripe checkout, the Stripe customer ID, and the subscription ID to create a signed licence key. The licence key can include the checkout email, the plan, the expiry date, and those Stripe IDs.</p>
+      <p>The licence key is stored in the browser on the device being used so Gather Plus can keep working offline. A teacher can copy the key and enter it on another device. Gather does not keep a teacher account or a licence database.</p>
+      <p>Stripe payment is separate from Google sign-in and Google Drive. Subscribing does not give Gather access to class records, and Google Drive sync does not send class records to Stripe.</p>
+      <p>Class records stay in the browser, in a zip backup, or in the teacher’s Google Drive folder. They are not sent to Stripe.</p>
+
+      <h2>6. Choices</h2>
       <p>A teacher can use Gather without signing in to Google. In that case, class records stay in that browser until they are synced, downloaded, or cleared.</p>
       <p>A teacher can sign out of Google in Gather, delete a class, or clear the browser’s stored data for the site. Class files already saved in Google Drive stay in that Drive until the teacher deletes them.</p>
+      <p>A teacher can manage or cancel Gather Plus from Setup, Settings, Manage Subscription. Cancelling stops the next annual charge. Existing classes on the device stay available.</p>
 
-      <h2>6. Changes to This Policy</h2>
+      <h2>7. Changes to This Policy</h2>
       <p>We may update this policy from time to time. When we do, we will update the Effective Date at the top of this page.</p>
       <p class="app-version"></p>
     </main>
-    <script type="module">import { APP_VERSION } from "./js/version.js?v=11"; document.querySelector(".app-version").textContent = APP_VERSION;</script>
+    <script type="module">import { APP_VERSION } from "./js/version.js?v=12"; document.querySelector(".app-version").textContent = APP_VERSION;</script>
   </body>
 </html>

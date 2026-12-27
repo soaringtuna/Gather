@@ -1850,6 +1850,12 @@ body.is-report-print .report-root { display: block; }
   text-decoration: underline;
   cursor: pointer;
 }
+.licence-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid #c5cad1; }
+.licence-panel h2, #modal.licence-dialog h2 { margin: 0; font-size: 1.25rem; }
+.licence-panel .licence-status { margin: 0; font-weight: 650; }
+.licence-panel textarea { min-height: 72px; resize: vertical; }
+#modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
+#modal.licence-dialog textarea { width: 100%; min-height: 72px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
 #modal.drive-folder { width: min(520px, calc(100vw - 24px)); }
 .drive-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-weight: 650; }
