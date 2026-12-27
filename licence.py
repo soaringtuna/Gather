@@ -398,7 +398,8 @@ def checkout_session_licence(session_id, device_id="", label=""):
     session = stripe_request("GET", f"/checkout/sessions/{session_id}", {
         "expand[]": ["subscription", "customer"],
     })
-    if session.get("status") != "complete" and session.get("payment_status") not in {"paid", "no_payment_required"}:
+    payment_status = str(session.get("payment_status") or "")
+    if session.get("status") != "complete" or payment_status not in {"paid", "no_payment_required"}:
         raise LicenceError("Checkout is not finished yet.", 402, "incomplete")
     subscription = session.get("subscription")
     if isinstance(subscription, str):
@@ -423,6 +424,7 @@ def create_checkout_session(success_url, cancel_url):
         "line_items[0][price]": stripe_price_id(),
         "line_items[0][quantity]": "1",
         "allow_promotion_codes": "true",
+        "payment_method_collection": "if_required",
         "billing_address_collection": "auto",
     })
     url = session.get("url") or ""

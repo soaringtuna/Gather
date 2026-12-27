@@ -29,8 +29,21 @@ Until `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `LICENCE_SIGNING_SECRET` are s
    - URL: `https://www.gather-ed.ca/api/stripe/webhook` (use the real `APP_BASE_URL`)
    - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`
    - Copy the signing secret into `STRIPE_WEBHOOK_SECRET`
-5. In Checkout settings, keep cards enabled. Optional: turn on promotion codes if you want them; Gather Checkout already allows promotion codes.
+5. In Checkout settings, keep cards enabled. Gather Checkout already allows promotion codes, and a 100%-off code can finish without a card.
 6. Deploy or restart the Render service after saving the environment variables.
+
+## Free Gather Plus with a 100%-off promo code
+
+Use this to give yourself or selected teachers Gather Plus at no charge.
+
+1. In Stripe Dashboard, open **Product catalog → Coupons** and create a coupon:
+   - Type: **Percentage discount**
+   - Percent off: **100%**
+   - Duration: **Once** or **Repeating** for 12 months if the free year should end, or **Forever** if access should stay free
+   - Optional: limit the coupon to the Gather Plus product
+2. Open the coupon and add a **Promotion code**, for example `TEACHERFREE`. Set a redemption limit if only a few people should use it.
+3. The teacher opens Gather Plus Checkout, enters the promotion code, and finishes Checkout. A $0 session returns `payment_status: no_payment_required`, and Gather still mints the licence key.
+4. After a 1-year 100%-off coupon ends, Stripe charges the card on file if one was collected. A forever coupon keeps the subscription at $0.
 
 ## What the teacher sees
 

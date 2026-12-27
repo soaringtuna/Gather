@@ -128,6 +128,24 @@ class LicenceSigningTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "unconfigured")
         self.assertIn("not configured", raised.exception.message)
 
+    def test_checkout_session_allows_promo_codes_without_forcing_a_card(self):
+        set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+        captured = {}
+
+        def fake_stripe(method, path, fields=None):
+            captured["method"] = method
+            captured["path"] = path
+            captured["fields"] = dict(fields or {})
+            return {"id": "cs_promo", "url": "https://checkout.stripe.test/cs_promo"}
+
+        with patch("licence.stripe_request", side_effect=fake_stripe):
+            result = licence.create_checkout_session("https://example.test/ok", "https://example.test/cancel")
+        self.assertEqual(result["url"], "https://checkout.stripe.test/cs_promo")
+        self.assertEqual(captured["method"], "POST")
+        self.assertEqual(captured["path"], "/checkout/sessions")
+        self.assertEqual(captured["fields"]["allow_promotion_codes"], "true")
+        self.assertEqual(captured["fields"]["payment_method_collection"], "if_required")
+
     def test_checkout_session_mints_licence(self):
         set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
 
@@ -168,6 +186,60 @@ class LicenceSigningTests(unittest.TestCase):
         self.assertEqual(result["subscription"], "sub_9")
         self.assertEqual(result["device"], "device-aaa-111")
         licence.verify_signature(result["key"])
+
+    def test_zero_dollar_promo_checkout_mints_licence(self):
+        set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+        store = {"metadata": {}}
+
+        def fake_stripe(method, path, fields=None):
+            if path.startswith("/checkout/sessions/cs_free"):
+                return {
+                    "id": "cs_free",
+                    "status": "complete",
+                    "payment_status": "no_payment_required",
+                    "customer_email": "guest@school.ca",
+                    "subscription": {
+                        "id": "sub_free",
+                        "status": "active",
+                        "customer": "cus_free",
+                        "current_period_end": 2_000_000_222,
+                        "metadata": dict(store["metadata"]),
+                    },
+                }
+            if path == "/subscriptions/sub_free":
+                if method == "POST":
+                    for name, value in (fields or {}).items():
+                        store["metadata"][name.replace("metadata[", "").replace("]", "")] = value
+                return {
+                    "id": "sub_free",
+                    "status": "active",
+                    "customer": "cus_free",
+                    "current_period_end": 2_000_000_222,
+                    "metadata": dict(store["metadata"]),
+                }
+            raise AssertionError(path)
+
+        with patch("licence.stripe_request", side_effect=fake_stripe):
+            result = licence.checkout_session_licence("cs_free", "device-aaa-111", "Mac · Safari")
+        self.assertTrue(result["plus"])
+        self.assertEqual(result["email"], "guest@school.ca")
+        self.assertEqual(result["subscription"], "sub_free")
+        licence.verify_signature(result["key"])
+
+    def test_unpaid_checkout_is_rejected(self):
+        set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+
+        def fake_stripe(method, path, fields=None):
+            return {
+                "id": "cs_open",
+                "status": "open",
+                "payment_status": "unpaid",
+            }
+
+        with patch("licence.stripe_request", side_effect=fake_stripe):
+            with self.assertRaises(licence.LicenceError) as raised:
+                licence.checkout_session_licence("cs_open", "device-aaa-111", "Mac · Safari")
+        self.assertEqual(raised.exception.code, "incomplete")
 
     def test_webhook_signature_and_replay_window(self):
         payload = json.dumps({"id": "evt_1", "type": "ping", "data": {"object": {}}}).encode()
