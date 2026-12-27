@@ -38,7 +38,7 @@ Until `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `LICENCE_SIGNING_SECRET` are s
 - A second class opens the Gather Plus dialog with Stripe Checkout and a licence-key field.
 - After Checkout, Gather activates Plus in that browser and shows a copyable licence key.
 - Setup → Settings shows status, expiry, the key, Subscribe, Manage Subscription, and Find Licence by checkout email.
-- If a licence expires, existing classes stay readable, editable, and exportable. A 30-day offline grace period follows the expiry date.
+- If a licence expires past the 30-day grace period, the first class stays editable. Extra classes stay readable and exportable, and are read-only until Gather Plus is renewed. Deleting extra classes down to 1 makes the remaining class fully editable again.
 
 ## Local check
 

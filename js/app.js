@@ -23,12 +23,13 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=60";
-import { APP_VERSION } from "./version.js?v=12";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=61";
+import { APP_VERSION } from "./version.js?v=13";
 import {
   activateLicence,
   canCreateClass,
   completeCheckout,
+  courseIsReadOnly,
   entitlementState,
   extraClassSlots,
   fetchLicenceConfig,
@@ -38,7 +39,7 @@ import {
   refreshStoredLicence,
   startCheckout,
   storedLicence,
-} from "./licence.js?v=2";
+} from "./licence.js?v=3";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1584,6 +1585,35 @@ function classLimitReached() {
   return !canCreateClass(db.courses.length, licenceRecord());
 }
 
+function courseReadOnly(course) {
+  return Boolean(course) && courseIsReadOnly(course.id, db.courses, licenceRecord());
+}
+
+const READONLY_OK_ACTIONS = new Set([
+  "pick-course", "email-backup", "drive-pull", "show-out", "hall-reason",
+  "google-sign-in", "import-folder-classes", "choose-drive-folder", "google-sign-out",
+  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence",
+  "export-student-pdf", "calendar-shift", "calendar-day", "hall-day",
+  "export-class-pdf", "export-class-excel",
+  "pick-student", "student-mode", "shuffle-order", "group-mode-set", "reset-student-picks",
+  "make-groups", "pick-group", "set-timer", "toggle-timer", "reset-timer", "pick-number", "pick-word",
+  "grip", "toggle-student-view", "tool-tab", "setup-tab", "view-photo",
+  "set-focus", "pick-kind", "expect-kind", "entry-mode", "capture-expect-kind",
+  "cancel-quick-entry", "delete-course",
+]);
+
+function refuseReadOnly(course) {
+  if (!courseReadOnly(course)) return false;
+  showToast("This extra class is read-only. Renew Gather Plus to edit it.");
+  showUpgradeDialog(t("This extra class is read-only until Gather Plus is renewed."));
+  return true;
+}
+
+function readOnlyNotice(course) {
+  if (!courseReadOnly(course)) return "";
+  return `<aside class="banner readonly-banner noprint"><p>${esc(t("This extra class is read-only. You can view it, export reports, and delete it. Renew Gather Plus to edit it."))}</p><button type="button" class="primary" data-action="renew-plus">${esc(t("Renew Gather Plus"))}</button></aside>`;
+}
+
 function licenceStatusCopy() {
   const record = licenceRecord();
   if (!record) return t("Free: 1 class with every Gather feature.");
@@ -1591,7 +1621,7 @@ function licenceStatusCopy() {
   const date = formatLicenceDate(record.payload.exp);
   if (state === "plus") return t("Gather Plus is active until {date}.", { date });
   if (state === "grace") return t("Gather Plus ended on {date}. A 30-day offline grace period is keeping unlimited classes open.", { date });
-  return t("Gather Plus ended on {date}. Existing classes stay readable, editable, and exportable.", { date });
+  return t("Gather Plus ended on {date}. The first class stays editable. Extra classes stay readable and exportable, and are read-only.", { date });
 }
 
 function licencePanel() {
@@ -1632,7 +1662,7 @@ async function showUpgradeDialog(detail = "") {
       <h2>${esc(t("Gather Plus"))}</h2>
       <p>${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
       ${extra}
-      <p class="sub">${esc(t("If a licence ends, every class already on this device stays readable, editable, and exportable."))}</p>
+      <p class="sub">${esc(t("If a licence ends, the first class stays editable. Extra classes stay readable and exportable, and are read-only until Gather Plus is renewed."))}</p>
       <label class="field">${esc(t("Enter a licence key"))}<textarea id="upgrade-licence-key" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
       <p class="sub" id="upgrade-licence-note"></p>
       <menu class="stack-menu">
@@ -2086,7 +2116,7 @@ function shell(route, course, body) {
     ${header}
     <div class="main">
       ${capturing ? "" : `<div class="topbar">${title}${tabs}</div>`}
-      <div id="main" tabindex="-1">${outBar(route)}${body}</div>
+      <div id="main" tabindex="-1">${readOnlyNotice(course)}${outBar(route)}${body}</div>
       ${legalLinks()}
       ${versionMark()}
     </div>
@@ -2901,6 +2931,7 @@ function weekStartFor(course) {
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(course.weekStartAnchor || "") ? course.weekStartAnchor : "";
   if (course.weekStartManual && stored && anchor === monday) return stored;
   if (stored === monday && !course.weekStartManual && anchor === monday) return monday;
+  if (courseReadOnly(course)) return stored || monday;
   course.weekStart = monday;
   course.weekStartManual = false;
   course.weekStartAnchor = monday;
@@ -5210,6 +5241,9 @@ function renderSetup(course) {
   const expectationLines = course ? loadedExpectations(course).map((item) => t(item.label)).join("\n") : "";
   const active = activeSetupTab();
   ui.setupTab = active;
+  const locked = courseReadOnly(course);
+  const lockAttr = locked ? " disabled" : "";
+  const readAttr = locked ? " readonly" : "";
   const tabs = SETUP_TABS.map(([id, label]) => {
     const name = t(label);
     const visible = name === "Comportement" ? "Comporte&shy;ment" : esc(name);
@@ -5217,15 +5251,15 @@ function renderSetup(course) {
     return `<button type="button" class="setup-tab${id === active ? " is-active" : ""}" role="tab" id="setup-tab-${id}" aria-selected="${id === active ? "true" : "false"}" aria-controls="setup-panel-${id}" aria-label="${esc(name)}" data-action="setup-tab" data-tab="${id}">${setupTabIcon(id)}${labelHtml}</button>`;
   }).join("");
   const coursePanel = course ? setupPanel("course", active, `<form class="form-grid" data-action="save-course">
-      ${courseCodeFields(course.code)}
-      <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" value="${esc(course.name)}" required /></label>
+      ${courseCodeFields(course.code).replace("<input id=\"code-search\"", `<input id="code-search"${lockAttr}`)}
+      <label class="field span-2">${esc(t("Course Title"))}<input name="name" type="text" value="${esc(course.name)}" required${readAttr} /></label>
       <div class="class-meta span-2">
-        <label class="field">${esc(t("Grade"))}<select name="grade">${gradeOptions(codeGrade)}</select></label>
-        <label class="field">${esc(t("Semester"))}<input name="semester" type="text" value="${esc(course.semesterLabel)}" /></label>
-        ${periodField(course.period)}
+        <label class="field">${esc(t("Grade"))}<select name="grade"${lockAttr}>${gradeOptions(codeGrade)}</select></label>
+        <label class="field">${esc(t("Semester"))}<input name="semester" type="text" value="${esc(course.semesterLabel)}"${readAttr} /></label>
+        ${locked ? periodField(course.period).replace("<select name=\"period\">", "<select name=\"period\" disabled>") : periodField(course.period)}
       </div>
       <div class="span-2">
-        <button class="primary full-button" type="submit">${esc(t("Save Course Details"))}</button>
+        <button class="primary full-button" type="submit"${lockAttr}>${esc(t("Save Course Details"))}</button>
       </div>
     </form>
     <div class="class-actions">
@@ -5243,21 +5277,21 @@ function renderSetup(course) {
         <button class="primary full-button" type="submit">${esc(t("Create Class"))}</button>
       </div>
     </form>`);
-  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, listedStudents.length + 1)}" spellcheck="false">${esc(studentLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-student-list">${esc(t("Save Students"))}</button>
+  const studentPanel = setupPanel("students", active, `<textarea id="student-list" aria-label="${esc(t("Students, One Name Per Line"))}" rows="${Math.max(8, listedStudents.length + 1)}" spellcheck="false"${readAttr}>${esc(studentLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-student-list"${lockAttr}>${esc(t("Save Students"))}</button>
       <p class="sub">${esc(t("One student per line. Change a name, add a line, or delete a line, then press Save Students."))}</p>`);
   const expectationPanel = setupPanel("expectations", active, `<p>${esc(t("Add expectations by adding them to the list below, or press Load Expectations From Curriculum. One expectation per line only."))}</p>
-      <button type="button" class="primary full-button" data-action="reload-expectations">${esc(t("Load Expectations From Curriculum"))}</button>
-      <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, expectationLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(expectationLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-expectation-list">${esc(t("Save Expectation List"))}</button>`);
+      <button type="button" class="primary full-button" data-action="reload-expectations"${lockAttr}>${esc(t("Load Expectations From Curriculum"))}</button>
+      <textarea id="expectation-list" aria-label="${esc(t("Expectations For This Class, One Per Line"))}" rows="${Math.max(8, expectationLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false"${readAttr}>${esc(expectationLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-expectation-list"${lockAttr}>${esc(t("Save Expectation List"))}</button>`);
   const skillPanel = setupPanel("skills", active, `<p>${esc(t("Add learning skills by adding them to the list below, or press Load Learning Skills. One skill per line only."))}</p>
-      <button type="button" class="primary full-button" data-action="load-learning-skills">${esc(t("Load Learning Skills"))}</button>
-      <textarea id="skill-list" aria-label="${esc(t("Learning Skills, One Per Line"))}" rows="${Math.max(8, skillLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(skillLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-skill-list">${esc(t("Save Learning Skills"))}</button>`);
+      <button type="button" class="primary full-button" data-action="load-learning-skills"${lockAttr}>${esc(t("Load Learning Skills"))}</button>
+      <textarea id="skill-list" aria-label="${esc(t("Learning Skills, One Per Line"))}" rows="${Math.max(8, skillLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false"${readAttr}>${esc(skillLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-skill-list"${lockAttr}>${esc(t("Save Learning Skills"))}</button>`);
   const behaviourPanel = setupPanel("behaviour", active, `<p>${esc(t("Add behaviour expectations by adding them to the list below, or press Load Suggested Behaviour Expectations. One expectation per line only."))}</p>
-      <button type="button" class="primary full-button" data-action="load-behaviour-suggestions">${esc(t("Load Suggested Behaviour Expectations"))}</button>
-      <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false">${esc(behaviourLines)}</textarea>
-      <button type="button" class="primary save" data-action="save-behaviour-list">${esc(t("Save Behaviour Expectation List"))}</button>`);
+      <button type="button" class="primary full-button" data-action="load-behaviour-suggestions"${lockAttr}>${esc(t("Load Suggested Behaviour Expectations"))}</button>
+      <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false"${readAttr}>${esc(behaviourLines)}</textarea>
+      <button type="button" class="primary save" data-action="save-behaviour-list"${lockAttr}>${esc(t("Save Behaviour Expectation List"))}</button>`);
   const settingsPanel = setupPanel("settings", active, `${backupPanel()}<div class="backup-remind">
       <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a zip backup"))}</label>
       <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
@@ -5695,6 +5729,16 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
     incoming = limited.allowed;
     held = limited.held;
     if (newCourses) newCourses = allowedIncomingCourses(newCourses).allowed;
+  }
+  incoming = incoming.filter((course) => {
+    const local = db.courses.find((item) => item.id === course.id);
+    return !local || !courseReadOnly(local);
+  });
+  if (newCourses) {
+    newCourses = newCourses.filter((course) => {
+      const local = db.courses.find((item) => item.id === course.id);
+      return !local || !courseReadOnly(local);
+    });
   }
   const before = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
   const email = db.backupEmail;
@@ -6387,6 +6431,14 @@ async function onClick(event) {
   const action = target.dataset.action;
   const route = parseRoute();
   const course = courseById(route.courseId);
+  if (action === "renew-plus") {
+    showUpgradeDialog(t("This extra class is read-only until Gather Plus is renewed."));
+    return;
+  }
+  if (courseReadOnly(course) && !READONLY_OK_ACTIONS.has(action)) {
+    refuseReadOnly(course);
+    return;
+  }
   if (action === "pick-course") {
     applyCoursePick(target.dataset.code);
     return;
@@ -6449,7 +6501,7 @@ async function onClick(event) {
   if (action === "activate-licence") {
     const key = document.getElementById("licence-key-entry")?.value || "";
     activateLicence(key).then((result) => {
-      showToast(result.plus ? "Gather Plus is active." : "This licence has ended. Existing classes stay available.");
+      showToast(result.plus ? "Gather Plus is active." : "This licence has ended. The first class stays editable. Extra classes are read-only.");
       render();
     }).catch((error) => showToast(error.message || "That licence key is not valid.", null, 5000));
     return;
@@ -7111,6 +7163,7 @@ function onSubmit(event) {
   const action = form.dataset.action;
 
   if (action === "save-form") {
+    if (refuseReadOnly(course)) return;
     if (course) saveCapture(course);
     return;
   }
@@ -7149,6 +7202,7 @@ function onSubmit(event) {
     return;
   }
   if (!course) return;
+  if (refuseReadOnly(course)) return;
   if (action === "save-course") {
     const nextCode = catalogueCode(data.get("code")) || catalogueCode(document.getElementById("code-search")?.value);
     const catalogue = findOntarioCourse(nextCode);
@@ -7407,6 +7461,11 @@ function onChange(event) {
   }
   const route = parseRoute();
   const course = courseById(route.courseId);
+  if (courseReadOnly(course) && !["class-switch", "app-language", "show-tutorial", "backup-remind", "backup-remind-days", "sort-fewest", "student-list-pick", "licence-key-entry", "licence-email", "licence-key-copy", "upgrade-licence-key"].includes(target.id) && target.name !== "group-mode") {
+    refuseReadOnly(course);
+    render();
+    return;
+  }
   if (target.id === "entry-photo" && ui.capture) {
     const file = target.files?.[0];
     target.value = "";
@@ -7678,6 +7737,11 @@ function onChange(event) {
 function onStudentPaste(event) {
   const target = event.target;
   if (target?.id !== "student-list") return;
+  const course = courseById(parseRoute().courseId);
+  if (refuseReadOnly(course)) {
+    event.preventDefault();
+    return;
+  }
   const raw = event.clipboardData?.getData("text/plain");
   if (raw == null) return;
   event.preventDefault();
@@ -7695,6 +7759,12 @@ function onStudentPaste(event) {
 
 function onInput(event) {
   const target = event.target;
+  const course = courseById(parseRoute().courseId);
+  if (courseReadOnly(course) && ["student-list", "expectation-list", "skill-list", "behaviour-list", "mark-comment", "week-start", "seat-columns", "seat-rows", "daily-target", "weekly-target", "entry-note", "custom-expectation", "code-search"].includes(target.id) && !["licence-key-entry", "licence-email", "licence-key-copy", "upgrade-licence-key"].includes(target.id)) {
+    refuseReadOnly(course);
+    render();
+    return;
+  }
   if (target.id === "group-count") {
     const count = Math.round(Number(target.value));
     if (Number.isFinite(count)) {
@@ -7799,13 +7869,18 @@ async function onImport(event) {
     }
     if (!incoming.length) throw new Error("missing");
     const limited = allowedIncomingCourses(incoming);
+    const writable = limited.allowed.filter((course) => {
+      const local = db.courses.find((item) => item.id === course.id);
+      return !local || !courseReadOnly(local);
+    });
     const label = incoming.length === 1 ? (incoming[0].code || incoming[0].name || "this class") : `${incoming.length} classes`;
     const ok = await confirmAction(`Update ${label} from this file? Other classes on this device stay.`, "Import");
     if (!ok) return;
-    if (!limited.allowed.length) {
+    if (!writable.length) {
       showUpgradeDialog(t("This backup has more than 1 class. The file is unchanged. Subscribe to Gather Plus to import every class."));
       return;
     }
+    limited.allowed = writable;
     const order = db.courses.map((course) => course.id);
     const merged = new Map(db.courses.map((course) => [course.id, course]));
     for (const course of limited.allowed) {
@@ -7913,7 +7988,7 @@ function onPointerDown(event) {
   if (!tile) return;
   startNameHold(tile, event);
   const course = courseById(parseRoute().courseId);
-  if (course?.seatLocked) return;
+  if (course?.seatLocked || courseReadOnly(course)) return;
   drag = { id: tile.dataset.student, pointerId: event.pointerId, moved: false, x: event.clientX, y: event.clientY };
 }
 

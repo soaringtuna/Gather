@@ -53,6 +53,13 @@ export function extraClassSlots(classCount, record = storedLicence(), now = Date
   return Math.max(0, FREE_CLASS_LIMIT - Number(classCount || 0));
 }
 
+export function courseIsReadOnly(courseId, courses, record = storedLicence(), now = Date.now()) {
+  if (!courseId || plusActive(record, now)) return false;
+  const list = Array.isArray(courses) ? courses : [];
+  if (list.length <= FREE_CLASS_LIMIT) return false;
+  return list[0]?.id !== courseId;
+}
+
 export function storedLicence() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   canCreateClass,
+  courseIsReadOnly,
   decodeLicenceKey,
   entitlementState,
   extraClassSlots,
@@ -42,5 +43,15 @@ assert.equal(plusActive(expired), false);
 assert.equal(canCreateClass(1, expired), false);
 assert.equal(canCreateClass(3, expired), false);
 assert.equal(canCreateClass(0, expired), true);
+
+const courses = [{ id: "c1" }, { id: "c2" }, { id: "c3" }];
+assert.equal(courseIsReadOnly("c1", courses, null), false);
+assert.equal(courseIsReadOnly("c2", courses, null), true);
+assert.equal(courseIsReadOnly("c3", courses, null), true);
+assert.equal(courseIsReadOnly("c2", courses, plus), false);
+assert.equal(courseIsReadOnly("c2", courses, grace), false);
+assert.equal(courseIsReadOnly("c2", courses, expired), true);
+assert.equal(courseIsReadOnly("c1", [{ id: "c1" }], expired), false);
+assert.equal(courseIsReadOnly("c2", [{ id: "c2" }], expired), false);
 
 console.log("licence client gating ok");

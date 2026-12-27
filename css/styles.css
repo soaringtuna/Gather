@@ -892,6 +892,8 @@ button.tool-stage { width: 100%; border: 0; }
   padding: 12px 20px;
 }
 .banner p { margin: 0; }
+.readonly-banner { margin: 0 0 12px; background: #fff7ed; border-color: #fdba74; }
+.readonly-banner .primary { flex: none; }
 .row, .split { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .entry-switch { display: flex; flex-direction: column; }
 .entry-mode,
