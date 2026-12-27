@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=58";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=58";
-import { APP_VERSION } from "./version.js?v=10";
+import { APP_VERSION } from "./version.js?v=11";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -4101,7 +4101,7 @@ function studentReportPage(course, student) {
     ? ` ${t(summary.behaviour.length === 1 ? "{count} behaviour entry is listed separately and not included in the average." : "{count} behaviour entries are listed separately and not included in the average.", { count: summary.behaviour.length })}`
     : "";
   return `<article class="report-page">
-    <p class="report-brand">MARCBOOK</p>
+    <p class="report-brand">GATHERED</p>
     <h1>${esc(studentName(student))}</h1>
     <p class="report-meta">${esc(classReportLine(course))}</p>
     <h2>${esc(t("Levels"))}</h2>
