@@ -16,6 +16,7 @@ const {
   entitlementState,
   extraClassSlots,
   licenceBoundToDevice,
+  lockedClassCount,
   plusActive,
   GRACE_MS,
 } = await import("../js/licence.js");
@@ -73,5 +74,14 @@ assert.equal(courseIsReadOnly("c2", courses, grace, Date.now(), DEVICE), false);
 assert.equal(courseIsReadOnly("c2", courses, expired, Date.now(), DEVICE), true);
 assert.equal(courseIsReadOnly("c1", [{ id: "c1" }], expired, Date.now(), DEVICE), false);
 assert.equal(courseIsReadOnly("c2", [{ id: "c2" }], expired, Date.now(), DEVICE), false);
+
+assert.equal(lockedClassCount([], null, Date.now(), DEVICE), 0);
+assert.equal(lockedClassCount([{ id: "c1" }], null, Date.now(), DEVICE), 0);
+assert.equal(lockedClassCount(courses, null, Date.now(), DEVICE), 2);
+assert.equal(lockedClassCount(courses, plus, Date.now(), DEVICE), 0);
+assert.equal(lockedClassCount(courses, plus, Date.now(), OTHER), 2);
+assert.equal(lockedClassCount(courses, grace, Date.now(), DEVICE), 0);
+assert.equal(lockedClassCount(courses, expired, Date.now(), DEVICE), 2);
+assert.equal(lockedClassCount(4, null, Date.now(), DEVICE), 3);
 
 console.log("licence client gating ok");

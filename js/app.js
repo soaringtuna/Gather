@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=73";
-import { APP_VERSION } from "./version.js?v=22";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=74";
+import { APP_VERSION } from "./version.js?v=23";
 import {
   activateLicence,
   canCreateClass,
@@ -38,13 +38,14 @@ import {
   fetchLicenceConfig,
   formatLicenceDate,
   listLicenceDevices,
+  lockedClassCount,
   openBillingPortal,
   plusActive,
   recoverLicence,
   refreshStoredLicence,
   startCheckout,
   storedLicence,
-} from "./licence.js?v=5";
+} from "./licence.js?v=6";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1587,6 +1588,7 @@ let licenceConfig = null;
 let upgradePrompt = "";
 let licenceDevices = [];
 let licenceDeviceEmail = "";
+let pendingPlusUnlock = null;
 
 function licenceRecord() {
   return storedLicence();
@@ -1600,10 +1602,80 @@ function courseReadOnly(course) {
   return Boolean(course) && courseIsReadOnly(course.id, db.courses, licenceRecord());
 }
 
+function plusIsActive() {
+  return plusActive(licenceRecord());
+}
+
+function lockedClasses() {
+  return lockedClassCount(db.courses, licenceRecord());
+}
+
+function showFreePlanChangeToast(reason = "") {
+  const locked = lockedClasses();
+  const hold = 8000;
+  if (reason === "removed") {
+    if (locked === 1) showToast("Subscription key removed. You're on the Free plan. 1 class is read-only until you add a subscription key or subscribe to Gather Plus.", null, hold);
+    else if (locked > 1) showToast("Subscription key removed. You're on the Free plan. {count} classes are read-only until you add a subscription key or subscribe to Gather Plus.", { count: locked }, hold);
+    else showToast("Subscription key removed. You're on the Free plan.", null, hold);
+    return;
+  }
+  if (reason === "deactivated") {
+    if (locked === 1) showToast("This device was deactivated. You're on the Free plan. 1 class is read-only until you add a subscription key or subscribe to Gather Plus.", null, hold);
+    else if (locked > 1) showToast("This device was deactivated. You're on the Free plan. {count} classes are read-only until you add a subscription key or subscribe to Gather Plus.", { count: locked }, hold);
+    else showToast("This device was deactivated. You're on the Free plan.", null, hold);
+    return;
+  }
+  if (locked === 1) showToast("You're on the Free plan. 1 class is read-only until you add a subscription key or subscribe to Gather Plus.", null, hold);
+  else if (locked > 1) showToast("You're on the Free plan. {count} classes are read-only until you add a subscription key or subscribe to Gather Plus.", { count: locked }, hold);
+  else showToast("You're on the Free plan.", null, hold);
+}
+
+function lockIcon() {
+  return `<svg class="class-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 8h-1V6a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4V6z"/></svg>`;
+}
+
+function freePlanChrome() {
+  if (plusIsActive()) return "";
+  const locked = lockedClasses();
+  if (locked > 0) {
+    const text = locked === 1
+      ? t("You're on the Free plan. 1 class is locked (read-only).")
+      : t("You're on the Free plan. {count} classes are locked (read-only).", { count: locked });
+    return `<aside class="device-status noprint is-plan" id="free-plan-status" role="status" aria-label="${esc(t("Free plan status"))}"><span>${esc(text)}</span><button type="button" class="ghost" data-action="unlock-plus">${esc(t("Subscribe or Enter a Key"))}</button></aside>`;
+  }
+  return `<p class="free-plan-badge noprint" id="free-plan-status" role="status" aria-label="${esc(t("Free plan status"))}"><span>${esc(t("Free plan"))}</span><button type="button" class="free-plan-link" data-action="unlock-plus">${esc(t("Gather Plus"))}</button></p>`;
+}
+
+function openPlusUnlock(detail = "") {
+  pendingPlusUnlock = detail || t("Subscribe to Gather Plus or enter a subscription key.");
+  const route = parseRoute();
+  const course = courseById(route.courseId) || courseById(db.lastCourseId) || db.courses[0] || null;
+  ui.setupTab = "settings";
+  ui.setupOpen = { subscription: true };
+  const next = course ? hrefFor(course.id, "setup") : "#/setup";
+  if ((location.hash || "#/") !== next) location.hash = next;
+  else render();
+}
+
+function finishPlusUnlock() {
+  if (pendingPlusUnlock == null) return;
+  if (parseRoute().name !== "setup") return;
+  const detail = pendingPlusUnlock;
+  pendingPlusUnlock = null;
+  requestAnimationFrame(() => {
+    const fold = document.getElementById("subscription-panel");
+    if (fold) {
+      fold.open = true;
+      ui.setupOpen = { subscription: true };
+    }
+    showUpgradeDialog(detail);
+  });
+}
+
 const READONLY_OK_ACTIONS = new Set([
   "pick-course", "email-backup", "drive-pull", "show-out", "hall-reason",
   "google-sign-in", "import-folder-classes", "choose-drive-folder", "google-sign-out",
-  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence", "deactivate-device", "subscription-key", "remove-licence",
+  "import", "subscribe-plus", "renew-plus", "unlock-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence", "deactivate-device", "subscription-key", "remove-licence",
   "export-student-pdf", "calendar-shift", "calendar-day", "hall-day",
   "export-class-pdf", "export-class-excel",
   "pick-student", "student-mode", "shuffle-order", "group-mode-set", "reset-student-picks",
@@ -1615,14 +1687,14 @@ const READONLY_OK_ACTIONS = new Set([
 
 function refuseReadOnly(course) {
   if (!courseReadOnly(course)) return false;
-  showToast("This extra class is read-only. Renew Gather Plus to edit it.");
-  showUpgradeDialog(t("This extra class is read-only until Gather Plus is renewed."));
+  showToast("This extra class is read-only on the Free plan. Add a subscription key or subscribe to Gather Plus to edit it.");
+  showUpgradeDialog(t("This extra class is read-only on the Free plan until you add a subscription key or subscribe to Gather Plus."));
   return true;
 }
 
 function readOnlyNotice(course) {
   if (!courseReadOnly(course)) return "";
-  return `<aside class="banner readonly-banner noprint"><p>${esc(t("This extra class is read-only. You can view it, export reports, and delete it. Renew Gather Plus to edit it."))}</p><button type="button" class="primary" data-action="renew-plus">${esc(t("Renew Gather Plus"))}</button></aside>`;
+  return `<aside class="banner readonly-banner noprint"><p>${esc(t("This extra class is read-only on the Free plan. You can view it, export reports, and delete it. Add a subscription key or subscribe to Gather Plus to edit it."))}</p><button type="button" class="primary" data-action="unlock-plus">${esc(t("Subscribe or Enter a Key"))}</button></aside>`;
 }
 
 function licenceStatusCopy() {
@@ -1764,9 +1836,14 @@ function licencePanel() {
     : state === "expired"
       ? `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`
       : `<p class="sub">${esc(t("One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!"))}</p>`;
+  const locked = lockedClasses();
+  const lockedCopy = !plusIsActive() && locked
+    ? `<p class="licence-locked">${esc(locked === 1 ? t("1 class is locked (read-only) until you add a subscription key or subscribe to Gather Plus.") : t("{count} classes are locked (read-only) until you add a subscription key or subscribe to Gather Plus.", { count: locked }))}</p>`
+    : "";
   return `<section class="licence-panel">
       <div class="licence-block licence-plan">
         <p class="licence-status">${esc(licenceStatusCopy())}</p>
+        ${lockedCopy}
         ${planCopy}
         ${checkoutNote}
         ${licencePlanActions(record, state)}
@@ -1852,7 +1929,7 @@ function showSubscriptionKeyDialog() {
       try {
         await removeStoredSubscriptionKey();
         modalEl.close();
-        showToast("Subscription key removed.");
+        showFreePlanChangeToast("removed");
         render();
       } catch (error) {
         if (note) note.textContent = t(error.message || "That subscription key could not be removed.");
@@ -2070,6 +2147,7 @@ function render() {
   }
   if (holdingCapture && !ui.quickEntry?.paused) paintQuickEntry();
   document.title = course ? `${course.code || course.name} · Gather` : "Gather";
+  finishPlusUnlock();
 }
 
 function syncFlashClock() {
@@ -2111,6 +2189,7 @@ function patchClassPanel(currentBar, nextBar) {
     [".class-pick", ".class-pick"],
     [".sync-stack", ".sync-stack"],
     ["#device-status", "#device-status"],
+    ["#free-plan-status", "#free-plan-status"],
   ].forEach(([currentSel, nextSel]) => {
     const currentNode = currentPanel.querySelector(currentSel);
     const nextNode = nextPanel.querySelector(nextSel);
@@ -2351,7 +2430,8 @@ function courseSwitchText(item) {
   const code = item.code || t("Class");
   const period = item.period ? t(`Period ${item.period}`) : t("No Period");
   const sample = item.sample ? ` ${t("(Sample)")}` : "";
-  return `${period} · ${code} — ${item.name}${sample}`;
+  const locked = courseReadOnly(item) ? ` ${t("(Read-only)")}` : "";
+  return `${period} · ${code} — ${item.name}${sample}${locked}`;
 }
 
 function classMenuNodes() {
@@ -2424,13 +2504,15 @@ function classSwitcher(course) {
   const courses = classSwitchCourses();
   const active = courses.find((item) => item.id === activeId) || null;
   const label = active ? courseSwitchText(active) : t("No classes");
+  const switchLabel = active && courseReadOnly(active) ? `${t("Class")}: ${label}` : t("Class");
   const options = courses
     .map((item) => {
       const selected = item.id === activeId;
-      return `<li role="none"><button type="button" class="class-option${selected ? " is-selected" : ""}" role="option" id="class-option-${esc(item.id)}" data-course="${esc(item.id)}" aria-selected="${selected ? "true" : "false"}">${esc(courseSwitchText(item))}</button></li>`;
+      const locked = courseReadOnly(item);
+      return `<li role="none"><button type="button" class="class-option${selected ? " is-selected" : ""}${locked ? " is-locked" : ""}" role="option" id="class-option-${esc(item.id)}" data-course="${esc(item.id)}" aria-selected="${selected ? "true" : "false"}"${locked ? ` aria-label="${esc(courseSwitchText(item))}"` : ""}>${locked ? lockIcon() : ""}<span>${esc(courseSwitchText(item))}</span></button></li>`;
     })
     .join("");
-  return `<div class="class-pick"><button type="button" id="class-switch" class="class-switch" aria-label="${esc(t("Class"))}" aria-haspopup="listbox" aria-expanded="false" aria-controls="class-menu" ${courses.length ? "" : "disabled"}><span class="class-switch-label">${esc(label)}</span></button><ul id="class-menu" class="class-menu" role="listbox" aria-label="${esc(t("Class"))}" hidden>${options}</ul></div>`;
+  return `<div class="class-pick"><button type="button" id="class-switch" class="class-switch${active && courseReadOnly(active) ? " is-locked" : ""}" aria-label="${esc(switchLabel)}" aria-haspopup="listbox" aria-expanded="false" aria-controls="class-menu" ${courses.length ? "" : "disabled"}>${active && courseReadOnly(active) ? lockIcon() : ""}<span class="class-switch-label">${esc(label)}</span></button><ul id="class-menu" class="class-menu" role="listbox" aria-label="${esc(t("Class"))}" hidden>${options}</ul></div>`;
 }
 
 function shell(route, course, body) {
@@ -2447,7 +2529,7 @@ function shell(route, course, body) {
         : "";
   const title = heading ? `<div class="course-heading"><h1>${esc(heading)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}</div>` : "";
   const switcher = classSwitcher(course);
-  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div>${deviceStatusHtml()}</div></header>`;
+  const header = `<header class="appbar"><div class="class-panel"><div class="class-toolbar">${switcher}${syncControl()}</div>${deviceStatusHtml()}${freePlanChrome()}</div></header>`;
   const screen = {
     tools: "is-tools",
     new: "is-new",
@@ -6799,6 +6881,10 @@ async function onClick(event) {
     showUpgradeDialog(t("This extra class is read-only until Gather Plus is renewed."));
     return;
   }
+  if (action === "unlock-plus") {
+    openPlusUnlock();
+    return;
+  }
   if (courseReadOnly(course) && !READONLY_OK_ACTIONS.has(action)) {
     refuseReadOnly(course);
     return;
@@ -6879,7 +6965,7 @@ async function onClick(event) {
   }
   if (action === "remove-licence") {
     removeStoredSubscriptionKey().then(() => {
-      showToast("Subscription key removed.");
+      showFreePlanChangeToast("removed");
       render();
     }).catch((error) => showToast(error.message || "That subscription key could not be removed.", null, 5000));
     return;
@@ -6889,7 +6975,8 @@ async function onClick(event) {
     const email = target.dataset.email || document.getElementById("licence-email")?.value || "";
     deactivateLicenceDevice(deviceId, email).then(async () => {
       await loadLicenceDevices(email);
-      showToast(deviceId === ensureDevice().id ? "This device was deactivated." : "Device deactivated.");
+      if (deviceId === ensureDevice().id) showFreePlanChangeToast("deactivated");
+      else showToast("Device deactivated.");
       render();
     }).catch((error) => showToast(error.message || "That device could not be deactivated.", null, 5000));
     return;
@@ -8762,10 +8849,11 @@ function start() {
     licenceConfig = config;
     if (parseRoute().name === "setup") render();
   });
+  const hadPlus = plusActive(storedLicence());
   refreshStoredLicence().then(async (record) => {
-    if (!record) showToast("This device is no longer active on the Gather Plus licence.");
+    if (hadPlus && !plusIsActive()) showFreePlanChangeToast();
     await loadLicenceDevices();
-    if (parseRoute().name === "setup" || !record) render();
+    if (parseRoute().name === "setup" || hadPlus) render();
   });
   finishCheckoutReturn();
   if (!guideHidden() && !returningFromGoogle && !returningFromCheckout) requestAnimationFrame(() => showGuide(0));

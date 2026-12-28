@@ -117,6 +117,12 @@ export function courseIsReadOnly(courseId, courses, record = storedLicence(), no
   return list[0]?.id !== courseId;
 }
 
+export function lockedClassCount(courses, record = storedLicence(), now = Date.now(), deviceId = localDeviceId()) {
+  if (plusActive(record, now, deviceId)) return 0;
+  const count = Array.isArray(courses) ? courses.length : Number(courses) || 0;
+  return Math.max(0, count - FREE_CLASS_LIMIT);
+}
+
 export function storedLicence() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");
