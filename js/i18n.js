@@ -742,6 +742,7 @@ const FR = {
   "Subscribe with Stripe": "S'abonner avec Stripe",
   "Manage Subscription": "Gérer l'abonnement",
   "Find a licence by checkout email": "Trouver une licence avec le courriel du paiement",
+  "Recover your licence with the email used at checkout.": "Récupérez votre licence avec le courriel utilisé lors du paiement.",
   "Find Licence": "Trouver la licence",
   "Already subscribed?": "Déjà abonné?",
   "Recover by email or enter a licence key.": "Récupérez avec le courriel ou entrez une clé de licence.",

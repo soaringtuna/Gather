@@ -22,9 +22,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=61";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=68";
-import { APP_VERSION } from "./version.js?v=18";
+} from "./model.js?v=62";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=69";
+import { APP_VERSION } from "./version.js?v=19";
 import {
   activateLicence,
   canCreateClass,
@@ -1753,7 +1753,6 @@ function licencePanel() {
       ? `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`
       : `<p class="sub">${esc(t("One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!"))}</p>`;
   const recoverTitle = record ? t("Recover or enter a licence key") : t("Already subscribed?");
-  const recoverCopy = record ? "" : `<p class="sub">${esc(t("Recover by email or enter a licence key."))}</p>`;
   return `<section class="licence-panel">
       <div class="licence-block licence-plan">
         <p class="licence-status">${esc(licenceStatusCopy())}</p>
@@ -1772,8 +1771,7 @@ function licencePanel() {
       </div>` : ""}
       <div class="licence-block licence-recover">
         <p class="licence-block-title">${esc(recoverTitle)}</p>
-        ${recoverCopy}
-        <label class="field">${esc(t("Find a licence by checkout email"))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
+        <label class="field">${esc(t("Recover your licence with the email used at checkout."))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
         <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
         <label class="field">${esc(t("Enter your Licence Key Here"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
         <button type="button" class="ghost full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
