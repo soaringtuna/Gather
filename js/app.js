@@ -22,9 +22,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=65";
-import { APP_VERSION } from "./version.js?v=15";
+} from "./model.js?v=59";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=66";
+import { APP_VERSION } from "./version.js?v=16";
 import {
   activateLicence,
   canCreateClass,
@@ -1724,22 +1724,58 @@ async function handleLicenceError(error, retry) {
   showToast(error.message || "That licence key is not valid.", null, 5000);
 }
 
+function licenceCheckoutReady() {
+  return !licenceConfig || Boolean(licenceConfig.checkout);
+}
+
+function licencePlanActions(record, state) {
+  const plus = state === "plus" || state === "grace";
+  const subscribe = `<button type="button" class="primary full-button" data-action="subscribe-plus">${esc(t("Subscribe with Stripe"))}</button>`;
+  const manage = record
+    ? `<button type="button" class="${plus ? "primary" : "ghost"} full-button" data-action="manage-plus">${esc(t("Manage Subscription"))}</button>`
+    : "";
+  if (plus) return manage;
+  return `${subscribe}${manage}`;
+}
+
 function licencePanel() {
   const record = licenceRecord();
   const key = record?.key || "";
+  const state = record ? entitlementState(record.payload) : "free";
+  const plus = state === "plus" || state === "grace";
+  const showDevices = Boolean(record);
+  const checkoutNote = !plus && !licenceCheckoutReady()
+    ? `<p class="sub licence-config-note">${esc(t("Gather Plus checkout is not configured on this server yet."))}</p>`
+    : "";
+  const planCopy = plus
+    ? `<p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>`
+    : `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`;
+  const recoverTitle = record ? t("Recover or enter a licence key") : t("Already subscribed?");
+  const recoverCopy = record ? "" : `<p class="sub">${esc(t("Recover by email or enter a licence key."))}</p>`;
   return `<section class="licence-panel">
-      <p class="licence-status">${esc(licenceStatusCopy())}</p>
-      <p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
-      <p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>
-      ${key ? `<label class="field">${esc(t("Licence Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
-      <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Licence Key"))}</button>` : ""}
-      ${deviceListHtml()}
-      <label class="field">${esc(t("Enter a licence key"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
-      <button type="button" class="primary full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
-      <button type="button" class="primary full-button" data-action="subscribe-plus">${esc(t("Subscribe with Stripe"))}</button>
-      <button type="button" class="ghost full-button" data-action="manage-plus" ${record ? "" : "disabled"}>${esc(t("Manage Subscription"))}</button>
-      <label class="field">${esc(t("Find a licence by checkout email"))}<input id="licence-email" type="email" placeholder="name@school.ca" /></label>
-      <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
+      <div class="licence-block licence-plan">
+        <p class="licence-status">${esc(licenceStatusCopy())}</p>
+        ${planCopy}
+        ${checkoutNote}
+        ${licencePlanActions(record, state)}
+      </div>
+      ${key ? `<div class="licence-block licence-key-block">
+        <label class="field">${esc(t("Licence Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
+        <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Licence Key"))}</button>
+      </div>` : ""}
+      ${showDevices ? `<div class="licence-block licence-devices-block">
+        <p class="licence-block-title">${esc(t("Active devices"))}</p>
+        ${plus ? "" : `<p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>`}
+        ${deviceListHtml()}
+      </div>` : ""}
+      <div class="licence-block licence-recover">
+        <p class="licence-block-title">${esc(recoverTitle)}</p>
+        ${recoverCopy}
+        <label class="field">${esc(t("Find a licence by checkout email"))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
+        <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
+        <label class="field">${esc(t("Enter a licence key"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
+        <button type="button" class="ghost full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
+      </div>
     </section>`;
 }
 
@@ -8494,6 +8530,7 @@ function start() {
   const returningFromCheckout = new URLSearchParams(location.search).has("checkout");
   fetchLicenceConfig().then((config) => {
     licenceConfig = config;
+    if (parseRoute().name === "setup") render();
   });
   refreshStoredLicence().then(async (record) => {
     if (!record) showToast("This device is no longer active on the Gather Plus licence.");
