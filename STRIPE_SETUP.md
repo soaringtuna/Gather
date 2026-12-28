@@ -51,6 +51,7 @@ Use this to give yourself or selected teachers Gather Plus at no charge.
 - A second class opens the Gather Plus dialog with Stripe Checkout and a licence-key field.
 - After Checkout, Gather activates Plus in that browser and shows a copyable licence key.
 - Setup → Settings → Gather Plus Subscription shows status, expiry, the key, Subscribe, Manage Subscription, Find Licence by checkout email, and the active device list.
+- When Gather Plus is not active, the app chrome shows a Free plan badge. If extra classes are locked, a persistent banner names how many classes are read-only and offers Subscribe or Enter a Key. Removing a subscription key shows the same Free plan notice immediately.
 - A Gather Plus subscription can be active on up to 5 devices. Device slots are stored in the Stripe subscription metadata (`gather_dev_1` … `gather_dev_5`). Teachers can deactivate a lost or unused device from Settings.
 - If a licence expires past the 30-day grace period, the first class stays editable. Extra classes stay readable and exportable, and are read-only until Gather Plus is renewed. Deleting extra classes down to 1 makes the remaining class fully editable again.
 
