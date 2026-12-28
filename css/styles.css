@@ -1997,10 +1997,11 @@ body.is-report-print .report-root { display: block; }
   .licence-device { flex-wrap: wrap; align-items: flex-start; }
   .licence-device .ghost { width: 100%; }
 }
-#modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
+#modal.licence-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
 #modal.licence-dialog textarea,
 #modal.licence-dialog .full-button { width: 100%; box-sizing: border-box; }
 #modal.licence-dialog textarea { min-height: 72px; }
+#modal.licence-dialog #licence-key-copy { min-height: 108px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
 #modal.drive-folder { width: min(520px, calc(100vw - 24px)); }
 .drive-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-weight: 650; }

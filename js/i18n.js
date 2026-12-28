@@ -748,6 +748,7 @@ const FR = {
   "Remove Subscription Key": "Retirer la clé d'abonnement",
   "Subscription key removed.": "Clé d'abonnement retirée.",
   "That subscription key could not be removed.": "Cette clé d'abonnement n'a pas pu être retirée.",
+  "Paste the subscription key from checkout or another device.": "Collez la clé d'abonnement reçue au paiement ou provenant d'un autre appareil.",
   "Paste the licence key from checkout or another device.": "Collez la clé de licence reçue au paiement ou provenant d'un autre appareil.",
   "Activate Licence": "Activer la licence",
   "Subscribe with Stripe": "S'abonner avec Stripe",

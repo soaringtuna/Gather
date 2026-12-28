@@ -23,7 +23,7 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=71";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=72";
 import { APP_VERSION } from "./version.js?v=21";
 import {
   activateLicence,
@@ -1794,7 +1794,7 @@ function showSubscriptionKeyDialog() {
     ? t("Copy this subscription key and keep it somewhere safe. You can use it on another device.")
     : t("Paste your subscription key from checkout or another device.");
   const currentKey = key
-    ? `<label class="field">${esc(t("Subscription Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
+    ? `<label class="field">${esc(t("Subscription Key"))}<textarea id="licence-key-copy" readonly rows="5">${esc(key)}</textarea></label>
       <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Subscription Key"))}</button>`
     : "";
   const pasteLabel = key
@@ -1806,7 +1806,7 @@ function showSubscriptionKeyDialog() {
       <h2>${esc(title)}</h2>
       <p>${esc(intro)}</p>
       ${currentKey}
-      <label class="field">${esc(pasteLabel)}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
+      <label class="field">${esc(pasteLabel)}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the subscription key from checkout or another device."))}" autofocus></textarea></label>
       <p class="sub" id="subscription-key-note"></p>
       <menu class="stack-menu">
         <button class="primary" value="activate" type="submit">${esc(t("Activate Licence"))}</button>
