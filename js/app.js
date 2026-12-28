@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=63";
-import { APP_VERSION } from "./version.js?v=14";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=65";
+import { APP_VERSION } from "./version.js?v=15";
 import {
   activateLicence,
   canCreateClass,
@@ -248,7 +248,7 @@ const GUIDE_STEPS = [
   { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
-  { title: "Back up the class zip files", body: "In Setup, open Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "settings", target: "#backup-remind" },
+  { title: "Back up the class zip files", body: "In Setup, open Settings, then App Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "app-settings", target: "#backup-remind" },
 ];
 
 function guideHidden() {
@@ -258,7 +258,11 @@ function guideHidden() {
 function revealGuideStep(step) {
   const course = courseById(parseRoute().courseId) || courseById(db.lastCourseId) || db.courses[0];
   if (!course || !step) return;
-  if (step.page === "setup") ui.setupOpen = step.fold ? { [step.fold]: true } : {};
+  if (step.page === "setup") {
+    ui.setupOpen = step.fold ? { [step.fold]: true } : {};
+    if (step.fold === "settings" || SETTINGS_FOLDS.includes(step.fold)) ui.setupTab = "settings";
+    else if (SETUP_TABS.some(([id]) => id === step.fold)) ui.setupTab = step.fold;
+  }
   if ((step.page || "class") === "class" && (step.target === ".floor" || step.target === ".week-plan")) ui.entryMode = "single";
   const hash = hrefFor(course.id, step.page || "class");
   if (location.hash.split("?")[0] !== hash) place(hash);
@@ -1724,7 +1728,6 @@ function licencePanel() {
   const record = licenceRecord();
   const key = record?.key || "";
   return `<section class="licence-panel">
-      <h2>${esc(t("Gather Plus"))}</h2>
       <p class="licence-status">${esc(licenceStatusCopy())}</p>
       <p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>
       <p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>
@@ -2067,6 +2070,12 @@ const SETUP_TABS = [
   ["settings", "Settings"],
 ];
 
+const SETTINGS_FOLDS = ["subscription", "backup", "app-settings"];
+
+function settingsFoldOpen() {
+  return SETTINGS_FOLDS.some((id) => ui.setupOpen[id]);
+}
+
 function setupTabIcon(id) {
   if (id === "google") return `<span class="setup-tab-icon">${driveIcon()}</span>`;
   const paths = {
@@ -2085,7 +2094,7 @@ function setupTabIcon(id) {
 function activeSetupTab() {
   const opened = SETUP_TABS.find(([id]) => ui.setupOpen[id]);
   if (opened) return opened[0];
-  if (ui.setupOpen.backup) return "settings";
+  if (settingsFoldOpen()) return "settings";
   return SETUP_TABS.some(([id]) => id === ui.setupTab) ? ui.setupTab : "course";
 }
 
@@ -2093,6 +2102,7 @@ function showSetupTab(id) {
   if (!SETUP_TABS.some(([tab]) => tab === id)) return;
   ui.setupTab = id;
   for (const [tab] of SETUP_TABS) delete ui.setupOpen[tab];
+  for (const fold of SETTINGS_FOLDS) delete ui.setupOpen[fold];
   document.querySelectorAll(".setup-tab").forEach((button) => {
     const on = button.dataset.tab === id;
     button.classList.toggle("is-active", on);
@@ -5331,6 +5341,24 @@ function backupPanel() {
       <button type="button" class="ghost full-button csv-action" data-action="email-backup">${esc(t("Backup Class to Zip File"))}</button>`).replace("<details ", "<details id=\"backup-panel\" ");
 }
 
+function appSettingsPanel() {
+  return setupFold("app-settings", t("APP SETTINGS"), `<div class="backup-remind">
+      <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a zip backup"))}</label>
+      <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
+    </div>
+    <label class="field">${esc(t("Language"))}
+      <select id="app-language" aria-label="${esc(t("Language"))}">
+        <option value="en" ${getLang() === "en" ? "selected" : ""}>English</option>
+        <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
+      </select>
+    </label>
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>`).replace("<details ", "<details id=\"app-settings-panel\" ");
+}
+
+function subscriptionPanel() {
+  return setupFold("subscription", t("GATHER PLUS SUBSCRIPTION"), licencePanel()).replace("<details ", "<details id=\"subscription-panel\" ");
+}
+
 function legalLinks() {
   return `<nav class="legal-links noprint" aria-label="${esc(t("Legal documents"))}">
       <a href="EULA.html" target="_blank" rel="noopener">${esc(t("End User License Agreement"))}</a>
@@ -5410,18 +5438,7 @@ function renderSetup(course) {
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions"${lockAttr}>${esc(t("Load Suggested Behaviour Expectations"))}</button>
       <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false"${readAttr}>${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list"${lockAttr}>${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `${backupPanel()}<div class="backup-remind">
-      <label class="check"><input id="backup-remind" type="checkbox" ${backupRemindDays() ? "checked" : ""} /> ${esc(t("Remind me to email a zip backup"))}</label>
-      <div class="backup-remind-row"><span>${esc(t("Every"))}</span><input id="backup-remind-days" type="number" min="1" max="365" value="${backupRemindDays() || 7}" ${backupRemindDays() ? "" : "disabled"} aria-label="${esc(t("Backup reminder interval in days"))}" /><span>${esc(t("days"))}</span></div>
-    </div>
-    <label class="field">${esc(t("Language"))}
-      <select id="app-language" aria-label="${esc(t("Language"))}">
-        <option value="en" ${getLang() === "en" ? "selected" : ""}>English</option>
-        <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
-      </select>
-    </label>
-    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
-    ${licencePanel()}
+  const settingsPanel = setupPanel("settings", active, `${subscriptionPanel()}${backupPanel()}${appSettingsPanel()}
     <p class="sub address-note">${esc(t("This copy of Gather is open at {address}. A sign-in and the class data saved in the browser stay on this address. Another Gather address keeps its own sign-in and its own class data.", { address: location.origin }))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">
@@ -8311,7 +8328,7 @@ function onSetupFold(event) {
   fold.parentElement?.querySelectorAll(".setup-fold").forEach((other) => {
     if (other !== fold) other.open = false;
   });
-  if (fold.dataset.fold === "google" || fold.dataset.fold === "backup") {
+  if (fold.dataset.fold === "google" || SETTINGS_FOLDS.includes(fold.dataset.fold)) {
     if (fold.dataset.fold === "backup") keepBackupScroll();
     return;
   }
