@@ -1752,7 +1752,6 @@ function licencePanel() {
     : state === "expired"
       ? `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`
       : `<p class="sub">${esc(t("One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!"))}</p>`;
-  const recoverTitle = record ? t("Recover or enter a licence key") : t("Already subscribed?");
   return `<section class="licence-panel">
       <div class="licence-block licence-plan">
         <p class="licence-status">${esc(licenceStatusCopy())}</p>
@@ -1770,7 +1769,7 @@ function licencePanel() {
         ${deviceListHtml()}
       </div>` : ""}
       <div class="licence-block licence-recover">
-        <p class="licence-block-title">${esc(recoverTitle)}</p>
+        ${record ? "" : `<p class="licence-block-title">${esc(t("Already subscribed?"))}</p>`}
         <label class="field">${esc(t("Recover your licence with the email used at checkout."))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
         <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
         <label class="field">${esc(t("Enter your Licence Key Here"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
