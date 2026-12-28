@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=72";
-import { APP_VERSION } from "./version.js?v=21";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=73";
+import { APP_VERSION } from "./version.js?v=22";
 import {
   activateLicence,
   canCreateClass,
