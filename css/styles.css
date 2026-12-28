@@ -279,8 +279,24 @@ a { color: var(--green-2); }
 #subscription-panel .ghost:hover { background: var(--card); color: var(--ink); }
 #subscription-panel .ghost:hover { background: #d8dbe2; }
 #subscription-panel .licence-recover .ghost,
-#subscription-panel .licence-recover .ghost:hover { background: var(--paper); }
-#subscription-panel .licence-recover .ghost:hover { background: #d8dbe2; }
+#subscription-panel .licence-recover .ghost:hover,
+#subscription-panel .licence-devices-block .ghost,
+#subscription-panel .licence-devices-block .ghost:hover { background: var(--paper); }
+#subscription-panel .licence-recover .ghost:hover,
+#subscription-panel .licence-devices-block .ghost:hover { background: #d8dbe2; }
+#subscription-panel .licence-key-button {
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-weight: 700;
+  background: var(--ink);
+  color: white;
+}
+#subscription-panel .licence-key-button:hover { background: #000; }
+#subscription-panel .licence-key-button.is-active,
+#subscription-panel .licence-key-button.is-active:hover,
+#subscription-panel .licence-key-button.is-active:focus { background: #0f7a4b; color: white; }
+#subscription-panel .licence-key-button.is-active:hover { background: #0c6340; }
 .drive-sync svg, .drive-mark svg, .google-setup-title svg { width: 18px; height: 16px; flex: none; }
 .sync-time { margin: 0; text-align: center; }
 .main { padding: 24px 16px 80px; }
@@ -1958,7 +1974,8 @@ body.is-report-print .report-root { display: block; }
 .licence-panel p, .licence-panel .sub { margin: 0; }
 .licence-block { display: flex; flex-direction: column; gap: 8px; }
 .licence-block-title { margin: 0; font-weight: 700; }
-.licence-recover {
+.licence-recover,
+.licence-devices-block {
   padding: 12px;
   background: var(--card);
   border: 1px solid var(--line);
@@ -1981,7 +1998,9 @@ body.is-report-print .report-root { display: block; }
   .licence-device .ghost { width: 100%; }
 }
 #modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
-#modal.licence-dialog textarea { width: 100%; min-height: 72px; }
+#modal.licence-dialog textarea,
+#modal.licence-dialog .full-button { width: 100%; box-sizing: border-box; }
+#modal.licence-dialog textarea { min-height: 72px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
 #modal.drive-folder { width: min(520px, calc(100vw - 24px)); }
 .drive-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-weight: 650; }
