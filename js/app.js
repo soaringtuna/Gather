@@ -23,7 +23,7 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=58";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=64";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=65";
 import { APP_VERSION } from "./version.js?v=15";
 import {
   activateLicence,
@@ -2070,7 +2070,7 @@ const SETUP_TABS = [
   ["settings", "Settings"],
 ];
 
-const SETTINGS_FOLDS = ["backup", "app-settings", "subscription"];
+const SETTINGS_FOLDS = ["subscription", "backup", "app-settings"];
 
 function settingsFoldOpen() {
   return SETTINGS_FOLDS.some((id) => ui.setupOpen[id]);
@@ -5356,7 +5356,7 @@ function appSettingsPanel() {
 }
 
 function subscriptionPanel() {
-  return setupFold("subscription", t("SUBSCRIPTION"), licencePanel()).replace("<details ", "<details id=\"subscription-panel\" ");
+  return setupFold("subscription", t("GATHER PLUS SUBSCRIPTION"), licencePanel()).replace("<details ", "<details id=\"subscription-panel\" ");
 }
 
 function legalLinks() {
@@ -5438,7 +5438,7 @@ function renderSetup(course) {
       <button type="button" class="primary full-button" data-action="load-behaviour-suggestions"${lockAttr}>${esc(t("Load Suggested Behaviour Expectations"))}</button>
       <textarea id="behaviour-list" aria-label="${esc(t("Behaviour Expectations, One Per Line"))}" rows="${Math.max(8, behaviourLines.split("\n").filter(Boolean).length + 1)}" spellcheck="false"${readAttr}>${esc(behaviourLines)}</textarea>
       <button type="button" class="primary save" data-action="save-behaviour-list"${lockAttr}>${esc(t("Save Behaviour Expectation List"))}</button>`);
-  const settingsPanel = setupPanel("settings", active, `${backupPanel()}${appSettingsPanel()}${subscriptionPanel()}
+  const settingsPanel = setupPanel("settings", active, `${subscriptionPanel()}${backupPanel()}${appSettingsPanel()}
     <p class="sub address-note">${esc(t("This copy of Gather is open at {address}. A sign-in and the class data saved in the browser stay on this address. Another Gather address keeps its own sign-in and its own class data.", { address: location.origin }))}</p>`);
   return `<div class="stack">
     <div class="setup-switch">

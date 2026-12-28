@@ -166,7 +166,7 @@ const FR = {
   "Log Out": "Déconnexion",
   "OFFLINE BACKUP / RESTORE": "COPIE HORS LIGNE / RESTAURATION",
   "APP SETTINGS": "RÉGLAGES DE L'APPLICATION",
-  "SUBSCRIPTION": "ABONNEMENT",
+  "GATHER PLUS SUBSCRIPTION": "ABONNEMENT GATHER PLUS",
   "Import Class from CSV File": "Importer une classe d'un fichier CSV",
   "Backup Class to CSV File": "Copier la classe dans un fichier CSV",
   "End User License Agreement": "Contrat de licence",

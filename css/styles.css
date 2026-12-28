@@ -252,6 +252,11 @@ h2 { font-size: 1.05rem; }
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  height: auto;
+  min-height: 45.2px;
+  padding: 10px 20px;
+  line-height: 1.2;
+  text-align: center;
 }
 #google-panel > summary { background: #facc15; color: #121417; }
 #google-panel > summary::before,
