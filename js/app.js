@@ -22,9 +22,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=59";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=66";
-import { APP_VERSION } from "./version.js?v=16";
+} from "./model.js?v=60";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=67";
+import { APP_VERSION } from "./version.js?v=17";
 import {
   activateLicence,
   canCreateClass,
@@ -1625,7 +1625,7 @@ function readOnlyNotice(course) {
 
 function licenceStatusCopy() {
   const record = licenceRecord();
-  if (!record) return t("Free: 1 class with every Gather feature.");
+  if (!record) return t("Free plan");
   const state = entitlementState(record.payload);
   const date = formatLicenceDate(record.payload.exp);
   if (state === "plus") return t("Gather Plus is active until {date}.", { date });
@@ -1749,7 +1749,9 @@ function licencePanel() {
     : "";
   const planCopy = plus
     ? `<p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>`
-    : `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`;
+    : state === "expired"
+      ? `<p class="sub">${esc(t("One class is free with every feature. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`
+      : `<p class="sub">${esc(t("One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!"))}</p>`;
   const recoverTitle = record ? t("Recover or enter a licence key") : t("Already subscribed?");
   const recoverCopy = record ? "" : `<p class="sub">${esc(t("Recover by email or enter a licence key."))}</p>`;
   return `<section class="licence-panel">

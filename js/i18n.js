@@ -727,6 +727,8 @@ const FR = {
   "Gather cannot open the older class files from this Google account yet. Choose those files so they can be loaded again.": "Gather ne peut pas encore ouvrir les anciens fichiers de classe de ce compte Google. Choisissez ces fichiers pour qu'ils puissent être chargés de nouveau.",
   "Gather Plus": "Gather Plus",
   "Free: 1 class with every Gather feature.": "Gratuit : 1 classe avec toutes les fonctions de Gather.",
+  "Free plan": "Forfait gratuit",
+  "One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!": "Une classe est incluse gratuitement, avec toutes les fonctions déverrouillées et à votre disposition. Si vous aimez Gather, abonnez-vous à Gather Plus pour ajouter des classes illimitées et commencer à tout rassembler dès aujourd'hui!",
   "Gather Plus is active until {date}.": "Gather Plus est actif jusqu'au {date}.",
   "Gather Plus ended on {date}. A 30-day offline grace period is keeping unlimited classes open.": "Gather Plus a pris fin le {date}. Une période de grâce hors ligne de 30 jours garde les classes illimitées ouvertes.",
   "Gather Plus ended on {date}. The first class stays editable. Extra classes stay readable and exportable, and are read-only.": "Gather Plus a pris fin le {date}. La première classe reste modifiable. Les autres classes restent lisibles et exportables, en lecture seule.",
