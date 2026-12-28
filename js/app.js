@@ -1794,7 +1794,7 @@ function showSubscriptionKeyDialog() {
     ? t("Copy this subscription key and keep it somewhere safe. You can use it on another device.")
     : t("Paste your subscription key from checkout or another device.");
   const currentKey = key
-    ? `<label class="field">${esc(t("Subscription Key"))}<textarea id="licence-key-copy" readonly rows="5">${esc(key)}</textarea></label>
+    ? `<label class="field">${esc(t("Subscription Key"))}<pre id="licence-key-copy" class="licence-key-display">${esc(key)}</pre></label>
       <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Subscription Key"))}</button>`
     : "";
   const pasteLabel = key
@@ -1861,7 +1861,7 @@ function showSubscriptionKeyDialog() {
   });
   modalEl.querySelector("[data-action='copy-licence']")?.addEventListener("click", async (event) => {
     event.preventDefault();
-    const copyKey = storedLicence()?.key || document.getElementById("licence-key-copy")?.value || "";
+    const copyKey = storedLicence()?.key || document.getElementById("licence-key-copy")?.textContent || "";
     try {
       await navigator.clipboard.writeText(copyKey);
       showToast("Licence key copied.");
@@ -6862,7 +6862,7 @@ async function onClick(event) {
     return;
   }
   if (action === "copy-licence") {
-    const key = storedLicence()?.key || document.getElementById("licence-key-copy")?.value || "";
+    const key = storedLicence()?.key || document.getElementById("licence-key-copy")?.textContent || "";
     navigator.clipboard.writeText(key).then(() => showToast("Licence key copied.")).catch(() => showToast("Copy the licence key from the box."));
     return;
   }
