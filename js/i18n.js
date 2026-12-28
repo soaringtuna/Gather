@@ -118,6 +118,8 @@ const FR = {
   "Grade": "Année",
   "Semester": "Semestre",
   "Period": "Période",
+  "No Period": "Aucune période",
+  "(Sample)": "(Exemple)",
   "Not Set": "Non précisée",
   "Period 1": "Période 1",
   "Period 2": "Période 2",
