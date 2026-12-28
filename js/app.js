@@ -23,13 +23,14 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=70";
-import { APP_VERSION } from "./version.js?v=20";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=72";
+import { APP_VERSION } from "./version.js?v=21";
 import {
   activateLicence,
   canCreateClass,
   completeCheckout,
   courseIsReadOnly,
+  clearLicence,
   deactivateLicenceDevice,
   ensureDevice,
   entitlementState,
@@ -38,6 +39,7 @@ import {
   formatLicenceDate,
   listLicenceDevices,
   openBillingPortal,
+  plusActive,
   recoverLicence,
   refreshStoredLicence,
   startCheckout,
@@ -1601,7 +1603,7 @@ function courseReadOnly(course) {
 const READONLY_OK_ACTIONS = new Set([
   "pick-course", "email-backup", "drive-pull", "show-out", "hall-reason",
   "google-sign-in", "import-folder-classes", "choose-drive-folder", "google-sign-out",
-  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence", "deactivate-device",
+  "import", "subscribe-plus", "renew-plus", "copy-licence", "activate-licence", "manage-plus", "recover-licence", "deactivate-device", "subscription-key", "remove-licence",
   "export-student-pdf", "calendar-shift", "calendar-day", "hall-day",
   "export-class-pdf", "export-class-excel",
   "pick-student", "student-mode", "shuffle-order", "group-mode-set", "reset-student-picks",
@@ -1738,9 +1740,19 @@ function licencePlanActions(record, state) {
   return `${subscribe}${manage}`;
 }
 
+function subscriptionKeyActive() {
+  const record = licenceRecord();
+  return Boolean(record) && plusActive(record);
+}
+
+function subscriptionKeyButton() {
+  const active = subscriptionKeyActive();
+  const label = active ? t("See your Subscription Key") : t("Add Your Subscription Key");
+  return `<button type="button" class="full-button licence-key-button${active ? " is-active" : ""}" data-action="subscription-key">${esc(label)}</button>`;
+}
+
 function licencePanel() {
   const record = licenceRecord();
-  const key = record?.key || "";
   const state = record ? entitlementState(record.payload) : "free";
   const plus = state === "plus" || state === "grace";
   const showDevices = Boolean(record);
@@ -1758,11 +1770,8 @@ function licencePanel() {
         ${planCopy}
         ${checkoutNote}
         ${licencePlanActions(record, state)}
+        ${subscriptionKeyButton()}
       </div>
-      ${key ? `<div class="licence-block licence-key-block">
-        <label class="field">${esc(t("Licence Key"))}<textarea id="licence-key-copy" readonly rows="3">${esc(key)}</textarea></label>
-        <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Licence Key"))}</button>
-      </div>` : ""}
       ${showDevices ? `<div class="licence-block licence-devices-block">
         <p class="licence-block-title">${esc(t("Active devices"))}</p>
         ${plus ? "" : `<p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>`}
@@ -1772,10 +1781,106 @@ function licencePanel() {
         ${record ? "" : `<p class="licence-block-title">${esc(t("Already subscribed?"))}</p>`}
         <label class="field">${esc(t("Recover your licence with the email used at checkout."))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
         <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
-        <label class="field">${esc(t("Enter your Licence Key Here"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
-        <button type="button" class="ghost full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
       </div>
     </section>`;
+}
+
+function showSubscriptionKeyDialog() {
+  const record = licenceRecord();
+  const key = record?.key || "";
+  const active = subscriptionKeyActive();
+  const title = active ? t("See your Subscription Key") : t("Add Your Subscription Key");
+  const intro = active
+    ? t("Copy this subscription key and keep it somewhere safe. You can use it on another device.")
+    : t("Paste your subscription key from checkout or another device.");
+  const currentKey = key
+    ? `<label class="field">${esc(t("Subscription Key"))}<pre id="licence-key-copy" class="licence-key-display">${esc(key)}</pre></label>
+      <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Subscription Key"))}</button>`
+    : "";
+  const pasteLabel = key
+    ? t("Paste a new subscription key to replace this one.")
+    : t("Subscription Key");
+  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view", "day-entries", "entry-details");
+  modalEl.classList.add("licence-dialog");
+  modalEl.innerHTML = `<form method="dialog" data-licence-form>
+      <h2>${esc(title)}</h2>
+      <p>${esc(intro)}</p>
+      ${currentKey}
+      <label class="field">${esc(pasteLabel)}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the subscription key from checkout or another device."))}" autofocus></textarea></label>
+      <p class="sub" id="subscription-key-note"></p>
+      <menu class="stack-menu">
+        <button class="primary" value="activate" type="submit">${esc(t("Activate Licence"))}</button>
+        ${key ? `<button class="ghost" value="remove" type="submit">${esc(t("Remove Subscription Key"))}</button>` : ""}
+        <button class="ghost" value="cancel" type="submit">${esc(t("Close"))}</button>
+      </menu>
+    </form>`;
+  if (!modalEl.open) modalEl.showModal();
+  const form = modalEl.querySelector("form");
+  form?.addEventListener("submit", async (event) => {
+    const choice = event.submitter?.value || modalEl.returnValue;
+    if (choice === "copy") {
+      event.preventDefault();
+      return;
+    }
+    if (choice === "activate") {
+      event.preventDefault();
+      const nextKey = document.getElementById("licence-key-entry")?.value || "";
+      const note = document.getElementById("subscription-key-note");
+      const finish = async () => {
+        const result = await activateLicence(nextKey);
+        await loadLicenceDevices();
+        modalEl.close();
+        showToast(result.plus ? "Gather Plus is active." : "This licence has ended. The first class stays editable. Extra classes are read-only.");
+        render();
+      };
+      try {
+        await finish();
+      } catch (error) {
+        if (error.code === "device_limit") {
+          await showDeviceLimitDialog(error, async () => {
+            await finish();
+          });
+          return;
+        }
+        if (note) note.textContent = t(error.message || "That licence key is not valid.");
+      }
+      return;
+    }
+    if (choice === "remove") {
+      event.preventDefault();
+      const note = document.getElementById("subscription-key-note");
+      try {
+        await removeStoredSubscriptionKey();
+        modalEl.close();
+        showToast("Subscription key removed.");
+        render();
+      } catch (error) {
+        if (note) note.textContent = t(error.message || "That subscription key could not be removed.");
+      }
+    }
+  });
+  modalEl.querySelector("[data-action='copy-licence']")?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    const copyKey = storedLicence()?.key || document.getElementById("licence-key-copy")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(copyKey);
+      showToast("Licence key copied.");
+    } catch {
+      showToast("Copy the licence key from the box.");
+    }
+  });
+  modalEl.addEventListener("close", () => modalEl.classList.remove("licence-dialog"), { once: true });
+}
+
+async function removeStoredSubscriptionKey() {
+  const current = ensureDevice();
+  try {
+    await deactivateLicenceDevice(current.id);
+  } catch {
+    clearLicence();
+  }
+  if (storedLicence()) clearLicence();
+  licenceDevices = [];
 }
 
 function allowedIncomingCourses(incoming) {
@@ -6752,13 +6857,17 @@ async function onClick(event) {
   }
   if (action === "import") return importEl.click();
   if (action === "subscribe-plus") return beginPlusCheckout();
+  if (action === "subscription-key") {
+    showSubscriptionKeyDialog();
+    return;
+  }
   if (action === "copy-licence") {
-    const key = storedLicence()?.key || document.getElementById("licence-key-copy")?.value || "";
+    const key = storedLicence()?.key || document.getElementById("licence-key-copy")?.textContent || "";
     navigator.clipboard.writeText(key).then(() => showToast("Licence key copied.")).catch(() => showToast("Copy the licence key from the box."));
     return;
   }
   if (action === "activate-licence") {
-    const key = document.getElementById("licence-key-entry")?.value || "";
+    const key = document.getElementById("licence-key-entry")?.value || document.getElementById("upgrade-licence-key")?.value || "";
     const finish = async () => {
       const result = await activateLicence(key);
       await loadLicenceDevices();
@@ -6766,6 +6875,13 @@ async function onClick(event) {
       render();
     };
     finish().catch((error) => handleLicenceError(error, finish));
+    return;
+  }
+  if (action === "remove-licence") {
+    removeStoredSubscriptionKey().then(() => {
+      showToast("Subscription key removed.");
+      render();
+    }).catch((error) => showToast(error.message || "That subscription key could not be removed.", null, 5000));
     return;
   }
   if (action === "deactivate-device") {
