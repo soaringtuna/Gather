@@ -23,8 +23,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=74";
-import { APP_VERSION } from "./version.js?v=23";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=75";
+import { APP_VERSION } from "./version.js?v=24";
 import {
   activateLicence,
   canCreateClass,
@@ -249,7 +249,7 @@ const GUIDE_STEPS = [
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Make the first entry", body: "Open Collect. Press Choose Entry Criteria and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
-  { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
+  { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
   { title: "Back up the class zip files", body: "In Setup, open Settings, then App Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "app-settings", target: "#backup-remind" },
 ];
@@ -3385,15 +3385,11 @@ function studentIsOut(course, studentId) {
   return coursePasses(course).some((pass) => pass.studentId === studentId && !pass.inAt);
 }
 
-function lagFlag() {
-  return `<span class="lag-flag" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h2v18H5zm3 1h12l-3 4 3 4H8z"/></svg></span>`;
-}
-
 function goalNote(daily, weekly) {
   if (!daily && !weekly) return t("Choose a daily goal, a weekly goal, or both. Zero turns a goal off.");
-  if (daily && weekly) return t("A yellow tile with a flag means the student is behind the daily goal of {daily} or the weekly goal of {weekly}. Green means both goals are met.", { daily, weekly });
-  if (daily) return t(daily === 1 ? "A yellow tile with a flag means the student does not yet have {count} observation today. Green means the daily goal is met." : "A yellow tile with a flag means the student does not yet have {count} observations today. Green means the daily goal is met.", { count: daily });
-  return t(weekly === 1 ? "A yellow tile with a flag means the student does not yet have {count} observation this week. Green means the weekly goal is met." : "A yellow tile with a flag means the student does not yet have {count} observations this week. Green means the weekly goal is met.", { count: weekly });
+  if (daily && weekly) return t("A yellow tile means the student is behind the daily goal of {daily} or the weekly goal of {weekly}. Green means both goals are met.", { daily, weekly });
+  if (daily) return t(daily === 1 ? "A yellow tile means the student does not yet have {count} observation today. Green means the daily goal is met." : "A yellow tile means the student does not yet have {count} observations today. Green means the daily goal is met.", { count: daily });
+  return t(weekly === 1 ? "A yellow tile means the student does not yet have {count} observation this week. Green means the weekly goal is met." : "A yellow tile means the student does not yet have {count} observations this week. Green means the weekly goal is met.", { count: weekly });
 }
 
 function seatLayout(course) {
@@ -4161,7 +4157,7 @@ function seatPlanPanel(course, { picking = false, hall = false, layout, target, 
       const face = picking
         ? `<button type="button" data-action="toggle-multi-student" data-student="${esc(student.id)}" aria-pressed="${chosen ? "true" : "false"}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`
         : `<button type="button" data-action="quick-entry" data-student="${esc(student.id)}" aria-label="${esc(label)}"><strong>${esc(studentFirstName(student))}</strong></button>`;
-      return `<div class="tile ${tone}${out ? " is-out" : ""}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}${lagging ? lagFlag() : ""}${todayMark(done)}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
+      return `<div class="tile ${tone}${out ? " is-out" : ""}${chosen ? " is-picked" : ""}" data-student="${esc(student.id)}"><span class="tile-count week" aria-hidden="true">${weekly}</span><span class="tile-count total" aria-hidden="true">${total}</span>${face}${todayMark(done)}<span class="tile-tip" role="tooltip">${esc(studentName(student))}</span></div>`;
     })
     .join("");
   const listView = ui.studentView === "list";
