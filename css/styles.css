@@ -252,6 +252,10 @@ h2 { font-size: 1.05rem; }
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+}
+#backup-panel > summary,
+#app-settings-panel > summary,
+#subscription-panel > summary {
   height: auto;
   min-height: 45.2px;
   padding: 10px 20px;
