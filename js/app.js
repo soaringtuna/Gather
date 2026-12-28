@@ -22,9 +22,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=62";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=69";
-import { APP_VERSION } from "./version.js?v=19";
+} from "./model.js?v=63";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=70";
+import { APP_VERSION } from "./version.js?v=20";
 import {
   activateLicence,
   canCreateClass,
@@ -1951,7 +1951,7 @@ function render() {
     console.error(error);
     appEl.innerHTML = `${brandBanner()}<main class="main"><h1>${esc(t("Something Went Wrong"))}</h1><p>${esc(error.message)}</p>${versionMark()}</main>`;
   }
-  if (activeId && active?.tagName !== "SELECT") {
+  if (activeId && active?.tagName !== "SELECT" && activeId !== "class-switch" && !active?.closest?.(".class-menu")) {
     const next = document.getElementById(activeId);
     if (next) {
       next.focus({ preventScroll: true });
@@ -1972,10 +1972,54 @@ function syncFlashClock() {
   document.documentElement.style.setProperty("--flash-delay", `${-(Date.now() % 500)}ms`);
 }
 
+function mountShell(html) {
+  const nextRoot = document.createElement("div");
+  nextRoot.innerHTML = html;
+  const nextShell = nextRoot.firstElementChild;
+  const currentShell = appEl.firstElementChild;
+  if (!nextShell || !currentShell || !currentShell.classList.contains("shell") || !nextShell.classList.contains("shell")) {
+    appEl.innerHTML = html;
+    return;
+  }
+  currentShell.className = nextShell.className;
+  const currentBanner = currentShell.querySelector(":scope > .brand-banner");
+  const nextBanner = nextShell.querySelector(":scope > .brand-banner");
+  if (currentBanner && nextBanner && currentBanner.outerHTML !== nextBanner.outerHTML) currentBanner.replaceWith(nextBanner);
+  const currentBar = currentShell.querySelector(":scope > .appbar");
+  const nextBar = nextShell.querySelector(":scope > .appbar");
+  const currentMain = currentShell.querySelector(":scope > .main");
+  const nextMain = nextShell.querySelector(":scope > .main");
+  if (currentBar && nextBar) patchClassPanel(currentBar, nextBar);
+  else if (currentBar && !nextBar) currentBar.remove();
+  else if (!currentBar && nextBar) currentShell.insertBefore(nextBar, currentMain);
+  if (currentMain && nextMain) currentMain.replaceWith(nextMain);
+  else appEl.innerHTML = html;
+}
+
+function patchClassPanel(currentBar, nextBar) {
+  const currentPanel = currentBar.querySelector(".class-panel");
+  const nextPanel = nextBar.querySelector(".class-panel");
+  if (!currentPanel || !nextPanel) {
+    currentBar.replaceWith(nextBar);
+    return;
+  }
+  [
+    [".class-pick", ".class-pick"],
+    [".sync-stack", ".sync-stack"],
+    ["#device-status", "#device-status"],
+  ].forEach(([currentSel, nextSel]) => {
+    const currentNode = currentPanel.querySelector(currentSel);
+    const nextNode = nextPanel.querySelector(nextSel);
+    if (currentNode && nextNode && currentNode.outerHTML !== nextNode.outerHTML) currentNode.replaceWith(nextNode);
+    else if (currentNode && !nextNode) currentNode.remove();
+    else if (!currentNode && nextNode) currentPanel.appendChild(nextNode);
+  });
+}
+
 function paint(route, course) {
   syncFlashClock();
   if (route.courseId && !course) {
-    appEl.innerHTML = shell(route, null, `<section class="card"><h1>${esc(t("That Course Is Not On This Device"))}</h1><p><a href="#/">${esc(t("Back to courses"))}</a></p></section>`);
+    mountShell(shell(route, null, `<section class="card"><h1>${esc(t("That Course Is Not On This Device"))}</h1><p><a href="#/">${esc(t("Back to courses"))}</a></p></section>`));
     paintSyncStatus();
     return;
   }
@@ -2009,7 +2053,7 @@ function paint(route, course) {
   const multiList = document.querySelector(".multi-list");
   const keepMultiScroll = multiList ? multiList.scrollTop : null;
   const pageScroll = window.scrollY;
-  appEl.innerHTML = shell(route, course, body);
+  mountShell(shell(route, course, body));
   paintSyncStatus();
   if (!intentionalScroll) window.scrollTo(0, pageScroll);
   requestAnimationFrame(() => {
@@ -2199,28 +2243,63 @@ function brandBanner() {
   return `<div class="brand-banner"><img src="img/gathered-logo.jpg?v=5" alt="GATHERED. Getting it together." /></div>`;
 }
 
-function courseSwitchText(item, full) {
-  const code = item.code || "Class";
-  const period = item.period ? `Period ${item.period}` : "No Period";
-  const sample = item.sample ? " (Sample)" : "";
-  if (!full) return `${period} · ${code}${sample}`;
+function courseSwitchText(item) {
+  const code = item.code || t("Class");
+  const period = item.period ? t(`Period ${item.period}`) : t("No Period");
+  const sample = item.sample ? ` ${t("(Sample)")}` : "";
   return `${period} · ${code} — ${item.name}${sample}`;
 }
 
-function showClassMenu(select) {
-  if (!select || select.id !== "class-switch") return;
-  select.classList.add("is-open");
-  [...select.options].forEach((option) => {
-    option.textContent = option.dataset.full || option.textContent;
-  });
+function classMenuNodes() {
+  return {
+    pick: document.querySelector(".class-pick"),
+    button: document.getElementById("class-switch"),
+    menu: document.getElementById("class-menu"),
+  };
 }
 
-function showClassCode(select) {
-  if (!select || select.id !== "class-switch") return;
-  select.classList.remove("is-open");
-  [...select.options].forEach((option) => {
-    option.textContent = option.selected ? (option.dataset.short || option.textContent) : (option.dataset.full || option.textContent);
-  });
+function classMenuOpen() {
+  return document.getElementById("class-switch")?.getAttribute("aria-expanded") === "true";
+}
+
+function closeClassMenu({ focusButton = false } = {}) {
+  const { pick, button, menu } = classMenuNodes();
+  if (!button || !menu) return;
+  pick?.classList.remove("is-open");
+  button.setAttribute("aria-expanded", "false");
+  menu.hidden = true;
+  menu.querySelectorAll("[data-course]").forEach((option) => option.classList.remove("is-active"));
+  if (focusButton) button.focus({ preventScroll: true });
+}
+
+function highlightClassOption(option) {
+  const menu = document.getElementById("class-menu");
+  if (!menu || !option) return;
+  menu.querySelectorAll("[data-course]").forEach((node) => node.classList.toggle("is-active", node === option));
+  option.focus({ preventScroll: true });
+  option.scrollIntoView({ block: "nearest" });
+}
+
+function openClassMenu() {
+  const { pick, button, menu } = classMenuNodes();
+  if (!pick || !button || !menu || button.disabled) return;
+  pick.classList.add("is-open");
+  button.setAttribute("aria-expanded", "true");
+  menu.hidden = false;
+  const selected = menu.querySelector("[aria-selected='true']") || menu.querySelector("[data-course]");
+  highlightClassOption(selected);
+}
+
+function toggleClassMenu() {
+  if (classMenuOpen()) closeClassMenu({ focusButton: true });
+  else openClassMenu();
+}
+
+function chooseClass(courseId) {
+  closeClassMenu();
+  const route = parseRoute();
+  if (!courseId || courseId === route.courseId) return;
+  location.hash = hrefFor(courseId, tabName(route) || keptTab);
 }
 
 function classSwitchCourses() {
@@ -2238,16 +2317,16 @@ function classSwitchCourses() {
 
 function classSwitcher(course) {
   const activeId = course?.id || db.lastCourseId || db.courses[0]?.id;
-  const options = classSwitchCourses()
+  const courses = classSwitchCourses();
+  const active = courses.find((item) => item.id === activeId) || null;
+  const label = active ? courseSwitchText(active) : t("No classes");
+  const options = courses
     .map((item) => {
       const selected = item.id === activeId;
-      const short = courseSwitchText(item, false);
-      const full = courseSwitchText(item, true);
-      return `<option value="${esc(item.id)}" data-short="${esc(short)}" data-full="${esc(full)}" ${selected ? "selected" : ""}>${esc(selected ? short : full)}</option>`;
+      return `<li role="none"><button type="button" class="class-option${selected ? " is-selected" : ""}" role="option" id="class-option-${esc(item.id)}" data-course="${esc(item.id)}" aria-selected="${selected ? "true" : "false"}">${esc(courseSwitchText(item))}</button></li>`;
     })
     .join("");
-  const choices = options || `<option value="">${esc(t("No classes"))}</option>`;
-  return `<div class="class-pick"><select id="class-switch" aria-label="${esc(t("Class"))}" ${options ? "" : "disabled"}>${choices}</select></div>`;
+  return `<div class="class-pick"><button type="button" id="class-switch" class="class-switch" aria-label="${esc(t("Class"))}" aria-haspopup="listbox" aria-expanded="false" aria-controls="class-menu" ${courses.length ? "" : "disabled"}><span class="class-switch-label">${esc(label)}</span></button><ul id="class-menu" class="class-menu" role="listbox" aria-label="${esc(t("Class"))}" hidden>${options}</ul></div>`;
 }
 
 function shell(route, course, body) {
@@ -6596,6 +6675,16 @@ async function onClick(event) {
     return;
   }
   if (!event.target.closest(".course-search")) closeCourseResults();
+  const classOption = event.target.closest(".class-menu [data-course]");
+  if (classOption && appEl.contains(classOption)) {
+    chooseClass(classOption.dataset.course);
+    return;
+  }
+  if (event.target.closest("#class-switch")) {
+    toggleClassMenu();
+    return;
+  }
+  if (!event.target.closest(".class-pick")) closeClassMenu();
   const target = event.target.closest("[data-action]");
   const inQuick = Boolean(ui.quickEntry) && modalEl.contains(target);
   if (!target || (!appEl.contains(target) && !inQuick && !toastEl.contains(target))) return;
@@ -7709,13 +7798,6 @@ function onChange(event) {
     if (student) openQuickEntry(course, student);
     return;
   }
-  if (target.id === "class-switch") {
-    showClassCode(target);
-    const nextId = target.value;
-    if (!nextId || nextId === route.courseId) return;
-    location.hash = hrefFor(nextId, tabName(route) || keptTab);
-    return;
-  }
   if (target.id === "focus-expectation" && course) {
     const kind = expectKind(course);
     ui.focus[course.id] = kind === "curriculum" ? target.value : "";
@@ -8103,12 +8185,46 @@ function onClassSwitchKey(event) {
   }
   if (onCourseSearchKey(event)) return;
   const target = event.target;
-  if (target?.id !== "class-switch") return;
+  const inClassMenu = Boolean(target?.closest?.(".class-pick"));
+  if (!inClassMenu) return;
+  const options = [...document.querySelectorAll("#class-menu [data-course]")];
+  const current = target.closest("[data-course]") || options.find((option) => option.classList.contains("is-active")) || options.find((option) => option.getAttribute("aria-selected") === "true");
+  const index = Math.max(0, options.indexOf(current));
   if (event.key === "Escape") {
-    showClassCode(target);
+    event.preventDefault();
+    closeClassMenu({ focusButton: true });
     return;
   }
-  if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") showClassMenu(target);
+  if (target.id === "class-switch" && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    openClassMenu();
+    return;
+  }
+  if (!classMenuOpen() || !options.length) return;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    highlightClassOption(options[Math.min(options.length - 1, index + 1)]);
+    return;
+  }
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    highlightClassOption(options[Math.max(0, index - 1)]);
+    return;
+  }
+  if (event.key === "Home") {
+    event.preventDefault();
+    highlightClassOption(options[0]);
+    return;
+  }
+  if (event.key === "End") {
+    event.preventDefault();
+    highlightClassOption(options[options.length - 1]);
+    return;
+  }
+  if ((event.key === "Enter" || event.key === " ") && current) {
+    event.preventDefault();
+    chooseClass(current.dataset.course);
+  }
 }
 
 function clearNameHold() {
@@ -8156,7 +8272,6 @@ function startNameHold(tile, event) {
 let orderDrag = null;
 
 function onPointerDown(event) {
-  if (event.target?.id === "class-switch") showClassMenu(event.target);
   if (event.button != null && event.button !== 0) return;
   const orderItem = event.target.closest?.(".order-list [data-order]");
   if (orderItem) {
@@ -8373,7 +8488,7 @@ function onSetupFold(event) {
 
 function onFocusOut(event) {
   const target = event.target;
-  if (target?.id === "class-switch") showClassCode(target);
+  if (target?.closest?.(".class-pick") && !event.relatedTarget?.closest?.(".class-pick")) closeClassMenu();
   if (target?.id !== "student-list") return;
   if (event.relatedTarget?.closest?.("[data-action='save-student-list']")) return;
   const course = courseById(parseRoute().courseId);
