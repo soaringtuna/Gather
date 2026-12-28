@@ -199,6 +199,12 @@ a { color: var(--green-2); }
 #app-settings-panel,
 #subscription-panel { background: var(--paper-2); }
 #backup-panel > .full-button { width: calc(100% - 40px); box-sizing: border-box; }
+#subscription-panel .ghost,
+#subscription-panel .ghost:hover { background: var(--card); color: var(--ink); }
+#subscription-panel .ghost:hover { background: #d8dbe2; }
+#subscription-panel .licence-recover .ghost,
+#subscription-panel .licence-recover .ghost:hover { background: var(--paper); }
+#subscription-panel .licence-recover .ghost:hover { background: #d8dbe2; }
 .drive-sync svg, .drive-mark svg, .google-setup-title svg { width: 18px; height: 16px; flex: none; }
 .sync-time { margin: 0; text-align: center; }
 .main { padding: 24px 16px 80px; }
@@ -1161,7 +1167,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 650;
 }
 .course-results button.is-active,
 .course-results button:hover { background: #e8eefc; }
-input[type="text"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
+input[type="text"], input[type="email"], input[type="number"], input[type="date"], input[type="search"], textarea, select {
   width: 100%;
   border: 1px solid var(--line);
   background: var(--card);
@@ -1869,19 +1875,33 @@ body.is-report-print .report-root { display: block; }
   text-decoration: underline;
   cursor: pointer;
 }
-.licence-panel { display: flex; flex-direction: column; gap: 10px; }
+.licence-panel { display: flex; flex-direction: column; gap: 16px; }
 .licence-panel h2, #modal.licence-dialog h2 { margin: 0; font-size: 1.25rem; }
+.licence-panel p, .licence-panel .sub { margin: 0; }
+.licence-block { display: flex; flex-direction: column; gap: 8px; }
+.licence-block-title { margin: 0; font-weight: 700; }
+.licence-recover {
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 #subscription-panel .licence-panel .full-button,
 #subscription-panel .licence-panel textarea,
 #subscription-panel .licence-panel input { width: 100%; box-sizing: border-box; }
 .licence-panel .licence-status { margin: 0; font-weight: 650; }
 .licence-panel textarea { min-height: 72px; resize: vertical; }
 .licence-devices { display: flex; flex-direction: column; gap: 8px; }
-.licence-devices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.licence-devices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 .licence-device { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #c5cad1; }
 .licence-device p { margin: 2px 0 0; }
 .licence-device-count { margin: 0; font-weight: 650; }
 .licence-this-device, .licence-device .sub { color: #3c434d; }
+.licence-device .ghost { flex: none; text-align: center; }
+@media (max-width: 480px) {
+  .licence-device { flex-wrap: wrap; align-items: flex-start; }
+  .licence-device .ghost { width: 100%; }
+}
 #modal.licence-dialog { width: min(480px, calc(100vw - 24px)); }
 #modal.licence-dialog textarea { width: 100%; min-height: 72px; }
 #modal { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(440px, calc(100vw - 24px)); background: var(--card); color: var(--ink); }
