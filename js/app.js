@@ -247,7 +247,7 @@ const GUIDE_STEPS = [
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
-  { title: "Make the first entry", body: "Open Collect. Press Edit Entry Details and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
+  { title: "Make the first entry", body: "Open Collect. Press Choose Entry Criteria and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile with a flag is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
   { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
   { title: "Back up the class zip files", body: "In Setup, open Settings, then App Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "app-settings", target: "#backup-remind" },
@@ -3389,7 +3389,7 @@ function entryDetailsFields(course) {
       <label class="field"><input id="class-date" type="date" aria-label="${esc(t("Class Date"))}" value="${esc(ui.date)}" /></label>
     </div>
     ${summary}
-    <button type="button" class="primary full-button" data-action="create-entry">${esc(t("Edit Entry Details"))}</button>
+    <button type="button" class="primary full-button" data-action="create-entry">${esc(t("Choose Entry Criteria"))}</button>
   </div>`;
 }
 
@@ -3435,7 +3435,7 @@ function openCreateEntry(course) {
     }
     modalEl.innerHTML = `<form method="dialog">
       <header class="entry-details-bar">
-        <h2>${esc(t("Edit Entry Details"))}</h2>
+        <h2>${esc(t("Choose Entry Criteria"))}</h2>
         <button class="entry-cancel" value="cancel" type="submit" aria-label="${esc(t("Cancel"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.29 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg></button>
         <p>${esc(t("What type of entry is this?"))}</p>
         <div class="expect-kind-row" role="group" aria-label="${esc(t("Expectation type"))}">${typeButtons}</div>
