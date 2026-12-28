@@ -736,6 +736,7 @@ const FR = {
   "Licence Key": "Clé de licence",
   "Copy Licence Key": "Copier la clé de licence",
   "Enter a licence key": "Entrer une clé de licence",
+  "Enter your Licence Key Here": "Entrez votre clé de licence ici",
   "Paste the licence key from checkout or another device.": "Collez la clé de licence reçue au paiement ou provenant d'un autre appareil.",
   "Activate Licence": "Activer la licence",
   "Subscribe with Stripe": "S'abonner avec Stripe",

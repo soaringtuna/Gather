@@ -22,9 +22,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=60";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=67";
-import { APP_VERSION } from "./version.js?v=17";
+} from "./model.js?v=61";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=68";
+import { APP_VERSION } from "./version.js?v=18";
 import {
   activateLicence,
   canCreateClass,
@@ -1775,7 +1775,7 @@ function licencePanel() {
         ${recoverCopy}
         <label class="field">${esc(t("Find a licence by checkout email"))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
         <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
-        <label class="field">${esc(t("Enter a licence key"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
+        <label class="field">${esc(t("Enter your Licence Key Here"))}<textarea id="licence-key-entry" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>
         <button type="button" class="ghost full-button" data-action="activate-licence">${esc(t("Activate Licence"))}</button>
       </div>
     </section>`;
