@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=63";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=75";
-import { APP_VERSION } from "./version.js?v=24";
+import { APP_VERSION } from "./version.js?v=25";
 import {
   activateLicence,
   canCreateClass,
@@ -8686,7 +8686,9 @@ function onSetupFold(event) {
 
 function onFocusOut(event) {
   const target = event.target;
-  if (target?.closest?.(".class-pick") && !event.relatedTarget?.closest?.(".class-pick")) closeClassMenu();
+  // Safari and iOS do not focus buttons on tap, so relatedTarget is often null
+  // while the user is choosing a class. Closing here hid the menu before click.
+  if (target?.closest?.(".class-pick") && event.relatedTarget && !event.relatedTarget.closest?.(".class-pick")) closeClassMenu();
   if (target?.id !== "student-list") return;
   if (event.relatedTarget?.closest?.("[data-action='save-student-list']")) return;
   const course = courseById(parseRoute().courseId);
@@ -8797,6 +8799,11 @@ function start() {
   modalEl.addEventListener("change", onGuideChange);
   toastEl.addEventListener("click", onClick);
   appEl.addEventListener("click", onClick);
+  document.addEventListener("click", (event) => {
+    if (!classMenuOpen()) return;
+    if (event.target.closest?.(".class-pick")) return;
+    closeClassMenu();
+  });
   appEl.addEventListener("submit", onSubmit);
   appEl.addEventListener("change", onChange);
   appEl.addEventListener("input", onInput);
