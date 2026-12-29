@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /google-return.html
+Disallow: /google-picker.html
+
+Sitemap: https://www.gather-ed.ca/sitemap.xml
