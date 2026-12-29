@@ -3,23 +3,150 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>Gather</title>
-    <meta name="description" content="A quick record of classroom conversations and observations for the participation mark." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23121417'/%3E%3Cpath d='M8 9h16v2H8zm0 6h16v2H8zm0 6h10v2H8z' fill='%23ffffff'/%3E%3C/svg%3E" />
+    <title>Gather | Ontario Classroom Observation and Assessment App</title>
+    <meta name="description" content="Gather is a classroom observation and assessment app for Ontario secondary teachers. Record conversations, observations, learning skills, and behaviour against Ontario curriculum expectations. Bilingual English and French, works offline, and stores class records in the browser. One class is free." />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Marc Filion" />
+    <meta name="theme-color" content="#121417" />
+    <meta name="application-name" content="Gather" />
+    <meta name="apple-mobile-web-app-title" content="Gather" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="canonical" href="https://www.gather-ed.ca/" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/img/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/img/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Gather" />
+    <meta property="og:locale" content="en_CA" />
+    <meta property="og:locale:alternate" content="fr_CA" />
+    <meta property="og:url" content="https://www.gather-ed.ca/" />
+    <meta property="og:title" content="Gather | Ontario Classroom Observation and Assessment App" />
+    <meta property="og:description" content="Classroom observation and assessment for Ontario secondary teachers. Record evidence of learning in English or French, including offline. One class is free." />
+    <meta property="og:image" content="https://www.gather-ed.ca/img/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="GATHERED wordmark with the line Classroom observation and assessment for Ontario secondary teachers" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Gather | Ontario Classroom Observation and Assessment App" />
+    <meta name="twitter:description" content="Classroom observation and assessment for Ontario secondary teachers. Record evidence of learning in English or French, including offline. One class is free." />
+    <meta name="twitter:image" content="https://www.gather-ed.ca/img/og-image.png" />
+    <meta name="twitter:image:alt" content="GATHERED wordmark with the line Classroom observation and assessment for Ontario secondary teachers" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://www.gather-ed.ca/#organization",
+            "name": "Gather",
+            "url": "https://www.gather-ed.ca/",
+            "logo": "https://www.gather-ed.ca/img/gathered-logo.jpg",
+            "email": "marc.andre.filion@gmail.com",
+            "founder": {
+              "@type": "Person",
+              "name": "Marc Filion"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.gather-ed.ca/#website",
+            "url": "https://www.gather-ed.ca/",
+            "name": "Gather",
+            "inLanguage": ["en-CA", "fr-CA"],
+            "publisher": { "@id": "https://www.gather-ed.ca/#organization" }
+          },
+          {
+            "@type": ["WebApplication", "SoftwareApplication"],
+            "@id": "https://www.gather-ed.ca/#app",
+            "name": "Gather",
+            "url": "https://www.gather-ed.ca/",
+            "image": "https://www.gather-ed.ca/img/og-image.png",
+            "description": "Classroom observation and assessment app for Ontario secondary teachers. Record conversations, observations, learning skills, and behaviour. Bilingual English and French. Works offline as a progressive web app.",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Web",
+            "browserRequirements": "Requires JavaScript",
+            "inLanguage": ["en-CA", "fr-CA"],
+            "isAccessibleForFree": true,
+            "audience": {
+              "@type": "EducationalAudience",
+              "educationalRole": "teacher",
+              "geographicArea": {
+                "@type": "AdministrativeArea",
+                "name": "Ontario"
+              }
+            },
+            "offers": [
+              {
+                "@type": "Offer",
+                "name": "Gather",
+                "price": "0",
+                "priceCurrency": "CAD",
+                "description": "One class free with all features.",
+                "availability": "https://schema.org/InStock",
+                "url": "https://www.gather-ed.ca/"
+              },
+              {
+                "@type": "Offer",
+                "name": "Gather Plus",
+                "price": "20.00",
+                "priceCurrency": "CAD",
+                "description": "Unlimited classes, billed yearly.",
+                "availability": "https://schema.org/InStock",
+                "url": "https://www.gather-ed.ca/",
+                "priceSpecification": {
+                  "@type": "UnitPriceSpecification",
+                  "price": "20.00",
+                  "priceCurrency": "CAD",
+                  "billingDuration": "P1Y"
+                }
+              }
+            ],
+            "publisher": { "@id": "https://www.gather-ed.ca/#organization" }
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="css/styles.css?v=358" />
+    <link rel="stylesheet" href="css/styles.css?v=359" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <div id="app"></div>
+    <div id="app">
+      <div class="seo-landing">
+        <div class="brand-banner">
+          <img src="img/gathered-logo.jpg" alt="GATHERED. Getting it together." width="1024" height="250" />
+        </div>
+        <main class="main" id="main">
+          <h1>Classroom observation and assessment for Ontario secondary teachers</h1>
+          <p>Gather is a classroom evidence app built by a 20-year Ontario educator. Teachers use it to record conversations and observations, track learning skills and behaviour, and keep evidence of learning for Ontario secondary courses.</p>
+          <p>The app is bilingual, in Canadian English and Canadian French. It works offline as a progressive web app. Class records stay in the browser on the teacher’s device, with optional Google Drive sync. One class is free with every feature. Gather Plus is CA$20 per year for unlimited classes.</p>
+          <p lang="fr-CA">Gather est une application d’observation et d’évaluation en classe pour les enseignantes et enseignants du secondaire de l’Ontario. Elle permet de consigner les conversations, les observations, les habiletés d’apprentissage et le comportement, en français et en anglais, y compris hors ligne.</p>
+          <nav class="legal-links" aria-label="Legal documents">
+            <a href="EULA.html">End User License Agreement</a>
+            <span class="legal-bar" aria-hidden="true">|</span>
+            <a href="Privacy.html">Privacy Policy</a>
+          </nav>
+        </main>
+      </div>
+    </div>
+    <noscript>
+      <div class="seo-landing">
+        <main class="main">
+          <h1>Gather needs JavaScript</h1>
+          <p>Gather is a classroom observation and assessment app for Ontario secondary teachers. Turn on JavaScript to use the app. Class records are stored in the browser, with optional Google Drive sync.</p>
+          <p><a href="Privacy.html">Privacy Policy</a> · <a href="EULA.html">End User License Agreement</a></p>
+        </main>
+      </div>
+    </noscript>
     <div id="toast" role="status" aria-live="polite"></div>
     <dialog id="modal"></dialog>
     <div id="report-root" class="report-root"></div>
     <input id="import-file" type="file" accept=".zip,application/zip,.csv,text/csv,text/plain,application/csv,application/vnd.ms-excel,application/json,.json" hidden />
-    <script type="module" src="js/app.js?v=547"></script>
+    <script type="module" src="js/app.js?v=548"></script>
     <script>
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
     </script>

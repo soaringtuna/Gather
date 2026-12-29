@@ -649,9 +649,29 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
 
+    def guess_type(self, path):
+        lowered = path.lower()
+        if lowered.endswith(".webmanifest"):
+            return "application/manifest+json"
+        if lowered.endswith(".xml"):
+            return "application/xml; charset=utf-8"
+        if lowered.endswith(".txt"):
+            return "text/plain; charset=utf-8"
+        if lowered.endswith(".json"):
+            return "application/json; charset=utf-8"
+        ctype = super().guess_type(path)
+        if ctype in ("text/html", "text/css", "text/javascript", "application/javascript") and "charset=" not in ctype:
+            return f"{ctype}; charset=utf-8"
+        return ctype
+
     def end_headers(self):
-        if self.path.startswith("/api/"):
+        path = urlparse(self.path).path
+        if path.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
+        elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml") or path.endswith(".html"):
+            self.send_header("Cache-Control", "no-cache")
+        elif path.startswith("/css/") or path.startswith("/js/") or path.startswith("/img/") or path in ("/favicon.ico", "/apple-touch-icon.png", "/favicon-32.png"):
+            self.send_header("Cache-Control", "public, max-age=86400")
         super().end_headers()
 
     def cookie(self, name):

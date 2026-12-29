@@ -1,15 +1,39 @@
 {
   "name": "Gather",
   "short_name": "Gather",
+  "description": "Classroom observation and assessment for Ontario secondary teachers. Record conversations, observations, learning skills, and behaviour in English or French, including offline.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#121417",
+  "lang": "en-CA",
+  "dir": "ltr",
+  "categories": ["education"],
   "icons": [
     {
-      "src": "img/gathered-logo.jpg",
-      "sizes": "any",
-      "type": "image/jpeg"
+      "src": "img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "img/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

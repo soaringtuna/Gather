@@ -24,7 +24,7 @@ import {
   uid,
 } from "./model.js?v=63";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=75";
-import { APP_VERSION } from "./version.js?v=25";
+import { APP_VERSION } from "./version.js?v=26";
 import {
   activateLicence,
   canCreateClass,
@@ -2146,8 +2146,36 @@ function render() {
     }
   }
   if (holdingCapture && !ui.quickEntry?.paused) paintQuickEntry();
-  document.title = course ? `${course.code || course.name} · Gather` : "Gather";
+  applyPageMeta(course);
   finishPlusUnlock();
+}
+
+const PAGE_META = {
+  en: {
+    title: "Gather | Ontario Classroom Observation and Assessment App",
+    description: "Gather is a classroom observation and assessment app for Ontario secondary teachers. Record conversations, observations, learning skills, and behaviour against Ontario curriculum expectations. Bilingual English and French, works offline, and stores class records in the browser. One class is free.",
+  },
+  fr: {
+    title: "Gather | Application d'observation et d'évaluation pour le secondaire de l'Ontario",
+    description: "Gather est une application d'observation et d'évaluation en classe pour les enseignantes et enseignants du secondaire de l'Ontario. Consignez les conversations, les observations, les habiletés d'apprentissage et le comportement. En français et en anglais, y compris hors ligne. Une classe est gratuite.",
+  },
+};
+
+function applyPageMeta(course) {
+  const copy = PAGE_META[getLang() === "fr" ? "fr" : "en"];
+  document.title = course ? `${course.code || course.name} · Gather` : copy.title;
+  const description = document.querySelector('meta[name="description"]');
+  if (description) description.setAttribute("content", copy.description);
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  if (ogTitle) ogTitle.setAttribute("content", copy.title);
+  const ogDescription = document.querySelector('meta[property="og:description"]');
+  if (ogDescription) ogDescription.setAttribute("content", copy.description);
+  const twitterTitle = document.querySelector('meta[name="twitter:title"]');
+  if (twitterTitle) twitterTitle.setAttribute("content", copy.title);
+  const twitterDescription = document.querySelector('meta[name="twitter:description"]');
+  if (twitterDescription) twitterDescription.setAttribute("content", copy.description);
+  const ogLocale = document.querySelector('meta[property="og:locale"]');
+  if (ogLocale) ogLocale.setAttribute("content", getLang() === "fr" ? "fr_CA" : "en_CA");
 }
 
 function syncFlashClock() {

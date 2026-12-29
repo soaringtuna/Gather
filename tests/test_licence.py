@@ -300,6 +300,41 @@ class LicenceHttpTests(unittest.TestCase):
         except HTTPError as error:
             return error.code, json.load(error)
 
+    def fetch(self, path):
+        request = Request(self.url(path), method="GET")
+        with urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read()
+
+    def test_search_files_are_served_from_the_site_root(self):
+        status, headers, body = self.fetch("/robots.txt")
+        self.assertEqual(status, 200)
+        self.assertIn("text/plain", headers.get("Content-Type", ""))
+        text = body.decode("utf-8")
+        self.assertIn("Sitemap: https://www.gather-ed.ca/sitemap.xml", text)
+        self.assertIn("Disallow: /api/", text)
+
+        status, headers, body = self.fetch("/sitemap.xml")
+        self.assertEqual(status, 200)
+        self.assertIn("xml", headers.get("Content-Type", ""))
+        xml = body.decode("utf-8")
+        self.assertIn("https://www.gather-ed.ca/", xml)
+        self.assertIn("https://www.gather-ed.ca/Privacy.html", xml)
+        self.assertIn("https://www.gather-ed.ca/EULA.html", xml)
+
+        status, headers, body = self.fetch("/img/og-image.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertGreater(len(body), 1000)
+
+        status, headers, body = self.fetch("/")
+        self.assertEqual(status, 200)
+        html = body.decode("utf-8")
+        self.assertIn("Ontario Classroom Observation and Assessment App", html)
+        self.assertIn('rel="canonical"', html)
+        self.assertIn("Privacy.html", html)
+        self.assertIn("EULA.html", html)
+        self.assertNotIn("noindex", html)
+
     def test_config_reports_unconfigured_checkout(self):
         status, payload = self.request("/api/licence/config")
         self.assertEqual(status, 200)
