@@ -295,6 +295,9 @@ async function main() {
     const afterMigration = await snapshotDrive(page);
     const sourceFolders = afterMigration.files.filter((file) => file.mimeType === "application/vnd.google-apps.folder" && /folder$/.test(file.name));
     assert.equal(sourceFolders.every((folder) => !folder.trashed), true, "old class folders must stay");
+    const migratedZips = afterMigration.files.filter((file) => String(file.name).endsWith(".zip") && !file.trashed);
+    assert.equal(migratedZips.some((file) => file.name === "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip"), true);
+    assert.equal(migratedZips.every((file) => / – Sem [12] – \d{4}-\d{2}-\d{2} – Gather\.zip$/.test(file.name)), true);
     const local = await page.pageEval(`JSON.parse(localStorage.getItem("participation-record-v1"))`);
     assert.equal(local.courses.length, 3, "Free plan still receives every migrated class");
     const locked = await page.pageEval(`document.body.innerText`);
@@ -373,6 +376,9 @@ async function main() {
       throw error;
     }
     assert.equal(mergedIds.includes("e1"), true);
+    const afterMerge = await snapshotDrive(deviceB2);
+    assert.equal(afterMerge.files.filter((file) => String(file.name).endsWith(".zip") && !file.trashed).length, 3);
+    assert.equal(afterMerge.files.filter((file) => String(file.name).includes("MPM2D") && String(file.name).endsWith(".zip") && !file.trashed).length, 1);
 
     const failPage = await openBrowser();
     pages.push(failPage);
@@ -459,6 +465,14 @@ async function main() {
     await waitFor(() => fr.pageEval(`document.body.innerText.includes("Importer des classes")`), "French Drive copy");
     const frText = await fr.pageEval(`document.body.innerText`);
     assert.match(frText, /fichier zip/);
+    await fr.pageEval(`document.querySelector("[data-action='drive-pull']")?.click()`);
+    await waitFor(async () => {
+      const snap = await snapshotDrive(fr);
+      return snap.files.some((file) => String(file.name).endsWith(".zip") && !file.trashed);
+    }, "French migration zip");
+    const frSnap = await snapshotDrive(fr);
+    const frZip = frSnap.files.find((file) => String(file.name).includes("MPM2D") && String(file.name).endsWith(".zip") && !file.trashed);
+    assert.equal(frZip.name, "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
 
     console.log("browser drive zip migration, two-device sync, picker import, failure, offline, licence, EN/FR ok");
   } finally {

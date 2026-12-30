@@ -1,4 +1,5 @@
 import { defaultExpectations, uid } from "./model.js";
+import { stampCourseCreatedAt } from "./csv.js";
 
 const KEY = "participation-record-v1";
 const DEFAULT_SEAT_COLUMNS = 6;
@@ -138,7 +139,7 @@ export function normalizeCourse(raw) {
   }
   const removedEntries = new Set(deletedEntryIds);
   const deletedPassIds = [...new Set((Array.isArray(raw?.deletedPassIds) ? raw.deletedPassIds : []).map((id) => String(id)).filter(Boolean))];
-  return {
+  return stampCourseCreatedAt({
     id: String(raw?.id || uid("course")),
     name: String(raw?.name || "Untitled course").trim() || "Untitled course",
     code: String(raw?.code || "").trim().toUpperCase(),
@@ -146,6 +147,7 @@ export function normalizeCourse(raw) {
     gradeLabel: String(raw?.gradeLabel || "").trim(),
     semesterLabel: String(raw?.semesterLabel || "").trim(),
     period: ["1", "2", "3", "4", "5"].includes(String(raw?.period || "")) ? String(raw.period) : "",
+    createdAt: String(raw?.createdAt || "").trim(),
     sample: Boolean(raw?.sample),
     ...seatGrid(raw, students.length),
     dailyTarget: Number.isInteger(Number(raw?.dailyTarget)) && Number(raw.dailyTarget) > 0 ? Math.min(5, Number(raw.dailyTarget)) : 0,
@@ -167,7 +169,7 @@ export function normalizeCourse(raw) {
     entries: normalizedEntries.filter((entry) => entry && !removedEntries.has(entry.id) && !removedStudents.has(entry.studentId)),
     passes: normalizePasses(raw?.passes, new Set(students.map((student) => student.id)), new Set(deletedPassIds)),
     marks: raw?.marks && typeof raw.marks === "object" ? raw.marks : {},
-  };
+  });
 }
 
 function seatGrid(raw, studentCount) {

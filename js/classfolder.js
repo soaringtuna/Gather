@@ -130,7 +130,7 @@ export function inflateCourseMedia(course, files) {
 }
 
 export function courseZipName(course) {
-  return `${classFolderName(course)}.zip`;
+  return classDriveZipName(course);
 }
 
 function zipFilesForCourse(course) {
@@ -151,7 +151,7 @@ function zipFilesForCourse(course) {
 
 export function courseZipBytes(course) {
   const { packed, files } = zipFilesForCourse(course);
-  return { name: `${packed.folderName}.zip`, bytes: zipStore(files), folderName: packed.folderName };
+  return { name: classDriveZipName(course), bytes: zipStore(files), folderName: packed.folderName };
 }
 
 export function classDriveZipBytes(course, usedNames = []) {

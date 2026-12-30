@@ -101,12 +101,114 @@ export function classFolderName(course) {
   return parts.join(" ").slice(0, 120);
 }
 
-export function classDriveZipName(course, usedNames = []) {
+const DATED_ZIP_NAME = / – (Sem 1|Sem 2|Summer|Été) – \d{4}-\d{2}-\d{2}(?: [^–]+)? – Gather\.zip$/i;
+const LEGACY_ZIP_NAME = / – Gather\.zip$/i;
+
+function currentZipLang() {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage.getItem("class-record-language") === "fr") return "fr";
+  } catch {
+    /* Node tests and private mode still get English names. */
+  }
+  return "en";
+}
+
+function ymdFromValue(value) {
+  const text = String(value || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function localToday(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function collectCourseDates(course) {
+  const dates = [];
+  const push = (value) => {
+    const date = ymdFromValue(value);
+    if (date) dates.push(date);
+  };
+  for (const entry of course?.entries || []) {
+    push(entry?.date);
+    push(entry?.createdAt);
+  }
+  for (const session of course?.sessions || []) push(session?.date);
+  for (const pass of course?.passes || []) {
+    push(pass?.date);
+    push(pass?.outAt);
+  }
+  push(course?.weekStart);
+  return dates;
+}
+
+export function classCreatedDate(course, now = new Date()) {
+  const stored = ymdFromValue(course?.createdAt);
+  if (stored) return stored;
+  const dates = collectCourseDates(course).sort();
+  if (dates.length) return dates[0];
+  return localToday(now);
+}
+
+export function stampCourseCreatedAt(course, now = new Date()) {
+  if (!course || typeof course !== "object") return course;
+  if (ymdFromValue(course.createdAt)) {
+    course.createdAt = ymdFromValue(course.createdAt);
+    return course;
+  }
+  course.createdAt = classCreatedDate(course, now);
+  return course;
+}
+
+function semesterKindFromLabel(label) {
+  const text = String(label || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (!text) return "";
+  if (/\b(summer|ete|summertime)\b/.test(text) && !/\b(sem(ester|estre)?\s*[12]|[12]\s*(sem(ester|estre)?))\b/.test(text)) return "summer";
+  if (/\b(sem(ester|estre)?\s*2|2(nd|e|eme)?\s*(sem(ester|estre)?))\b/.test(text)) return "2";
+  if (/\b(sem(ester|estre)?\s*1|1(st|er|re)?\s*(sem(ester|estre)?))\b/.test(text)) return "1";
+  return "";
+}
+
+function semesterKindFromDate(date) {
+  const month = Number(String(date || "").slice(5, 7));
+  if (month === 7 || month === 8) return "summer";
+  if (month >= 2 && month <= 6) return "2";
+  return "1";
+}
+
+export function classSemesterKind(course, date = classCreatedDate(course)) {
+  return semesterKindFromLabel(course?.semesterLabel) || semesterKindFromDate(date);
+}
+
+export function classSemesterToken(course, lang = currentZipLang(), date = classCreatedDate(course)) {
+  const kind = classSemesterKind(course, date);
+  if (kind === "summer") return lang === "fr" ? "Été" : "Summer";
+  if (kind === "2") return "Sem 2";
+  return "Sem 1";
+}
+
+export function isDatedClassZipName(name) {
+  return DATED_ZIP_NAME.test(String(name || ""));
+}
+
+export function isLegacyClassZipName(name) {
+  const value = String(name || "");
+  return LEGACY_ZIP_NAME.test(value) && !isDatedClassZipName(value);
+}
+
+export function classDriveZipName(course, usedNames = [], options = {}) {
+  const existingName = String(options.existingName || "");
+  if (isDatedClassZipName(existingName)) return existingName.slice(0, 180);
+  const lang = options.lang === "fr" || options.lang === "en" ? options.lang : currentZipLang();
   const code = filePart(course?.code) || "Class";
   const period = course?.period ? `P${filePart(course.period)}` : "P";
+  const date = classCreatedDate(course, options.now);
+  const semester = classSemesterToken(course, lang, date);
   const used = usedNames instanceof Set ? usedNames : new Set(usedNames);
-  let name = `${code} ${period} – Gather.zip`;
-  if (used.has(name)) name = `${code} ${period} ${String(course?.id || "").slice(-4)} – Gather.zip`;
+  let name = `${code} ${period} – ${semester} – ${date} – Gather.zip`;
+  if (used.has(name)) name = `${code} ${period} – ${semester} – ${date} ${String(course?.id || "").slice(-4)} – Gather.zip`;
   return name.slice(0, 180);
 }
 
@@ -133,6 +235,7 @@ export function stateToCsv(state) {
       dailyTarget: course.dailyTarget || "",
       weeklyTarget: course.weeklyTarget || "",
       weekStart: course.weekStart || "",
+      createdAt: course.createdAt || "",
       weekStartManual: course.weekStartManual ? "1" : "",
       weekStartAnchor: course.weekStartAnchor || "",
       seatLocked: course.seatLocked ? "1" : "",
@@ -329,6 +432,7 @@ export function stateFromCsv(text) {
         grade: 10,
         semesterLabel: "",
         period: "",
+        createdAt: "",
         sample: false,
         seatColumns: 6,
         seatRows: "",
@@ -362,6 +466,7 @@ export function stateFromCsv(text) {
       course.gradeLabel = value(record, "gradeLabel");
       course.semesterLabel = value(record, "semester");
       course.period = value(record, "period");
+      course.createdAt = value(record, "createdAt");
       course.sample = value(record, "sample") === "1";
       course.seatColumns = Number(value(record, "seatColumns")) || 6;
       course.seatRows = Number(value(record, "seatRows")) || "";
@@ -488,7 +593,14 @@ export function stateFromCsv(text) {
     course.deletedPassIds = [...removedPasses];
     course.passes = (course.passes || []).filter((pass) => pass.id && pass.studentId && !removedStudents.has(pass.studentId) && !removedPasses.has(pass.id));
   }
-  return { courses: [...courses.values()] };
+  return { courses: [...courses.values()].map((course) => stampCourseCreatedAt(course)) };
+}
+
+function earlierCreatedAt(left, right) {
+  const a = ymdFromValue(left);
+  const b = ymdFromValue(right);
+  if (a && b) return a <= b ? a : b;
+  return a || b || "";
 }
 
 function textKey(value) {
@@ -673,6 +785,7 @@ function mergeCourse(local, remote) {
   }
   return {
     ...local,
+    createdAt: earlierCreatedAt(local.createdAt, remote.createdAt),
     gradeLabel: local.gradeLabel || remote.gradeLabel || "",
     curriculumCitation: local.curriculumCitation || remote.curriculumCitation || "",
     expectationsManaged: Boolean(local.expectationsManaged || remote.expectationsManaged),

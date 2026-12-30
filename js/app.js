@@ -1,10 +1,10 @@
-import { classCsvName, classFolderName, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=26";
-import { courseZipBytes, inspectClassZip, inspectLegacyCsv } from "./classfolder.js?v=2";
+import { classCsvName, classDriveZipName, classFolderName, coursesOnlyInFolder, isDatedClassZipName, mergeCourses, stateFromCsv } from "./csv.js?v=27";
+import { courseZipBytes, inspectClassZip, inspectLegacyCsv } from "./classfolder.js?v=3";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createDriveAdapter, createGatherFolder, findGatherFolder, googleAccountEmail, pickClassFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashDriveFile } from "./drive.js?v=40";
-import { importPickedFiles, migrateFolderTree, readClassZips, syncCourseZip } from "./drivesync.js?v=1";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createDriveAdapter, createGatherFolder, findGatherFolder, googleAccountEmail, pickClassFiles, pickDriveFolder, rememberGoogleAccount, rememberedZipForCourse, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashDriveFile } from "./drive.js?v=40";
+import { importPickedFiles, migrateFolderTree, readClassZips, syncCourseZip } from "./drivesync.js?v=2";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=22";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=23";
 import {
   KINDS,
   LEVELS,
@@ -24,8 +24,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=76";
-import { APP_VERSION } from "./version.js?v=27";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=77";
+import { APP_VERSION } from "./version.js?v=28";
 import {
   activateLicence,
   canCreateClass,
@@ -6021,8 +6021,9 @@ function classExports() {
   const used = new Set();
   return (db.courses || []).map((course) => {
     const packed = courseZipBytes(course);
-    let name = packed.name;
-    if (used.has(name)) name = name.replace(/\.zip$/i, ` ${String(course.id || "").slice(-4)}.zip`);
+    const remembered = rememberedZipForCourse(course.id);
+    let name = isDatedClassZipName(remembered?.name) ? remembered.name : classDriveZipName(course, used);
+    if (used.has(name)) name = classDriveZipName(course, used);
     used.add(name);
     return { name, bytes: packed.bytes, file: new File([packed.bytes], name, { type: "application/zip" }) };
   });
@@ -6298,7 +6299,7 @@ function chooseBackupMode() {
 
 function askEmail() {
   const preset = googleEmail(googleAccountEmail()) || db.backupEmail || "";
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email The Zip"))}</h2><p>${esc(t("Each class is its own zip file, named with the course, the year, and the period. The files download, then your mail app opens. Attach the zip files to the message."))}</p><label class="field">${esc(t("Email Address"))}<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Email Zip"))}</button></menu></form>`;
+  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Email The Zip"))}</h2><p>${esc(t("Each class is its own zip file, named with the course, the period, the semester, and the date the class was created. The files download, then your mail app opens. Attach the zip files to the message."))}</p><label class="field">${esc(t("Email Address"))}<input id="backup-email" type="email" required value="${esc(preset)}" placeholder="name@school.ca" /></label><menu><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Email Zip"))}</button></menu></form>`;
   const input = modalEl.querySelector("#backup-email");
   modalEl.showModal();
   input.focus();
@@ -7481,6 +7482,7 @@ function onSubmit(event) {
       gradeLabel: catalogue?.gradeLabel || "",
       semesterLabel: String(data.get("semester") || ""),
       period: periodValue(data.get("period")),
+      createdAt: new Date().toISOString(),
       students: [],
       expectations: [],
       expectationsManaged: true,
@@ -8585,6 +8587,7 @@ function start() {
     db.ready = true;
     persist();
   } else if (!saved) persist();
+  else saveLocal();
   holdViewport();
   appEl.addEventListener("click", (event) => {
     if (!suppressTileClick) return;
