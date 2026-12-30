@@ -72,10 +72,10 @@ a { color: var(--green-2); }
   z-index: 5;
 }
 .class-panel { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.class-toolbar { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.class-toolbar { position: relative; display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .class-toolbar .sync-icon { height: 60px; min-height: 60px; padding: 8px 12px; font-size: 0.95rem; }
 .class-toolbar .class-pick { flex: 1 1 auto; min-width: 0; width: auto; }
-.sync-stack { position: relative; display: flex; flex-direction: column; align-items: center; flex: none; width: max-content; max-width: none; }
+.sync-stack { position: static; display: flex; flex-direction: column; align-items: flex-end; flex: none; width: max-content; max-width: none; }
 .sync-row { display: flex; align-items: center; gap: 8px; }
 .out-live {
   width: 16px;
@@ -89,7 +89,7 @@ a { color: var(--green-2); }
   0%, 49% { opacity: 1; }
   50%, 100% { opacity: 0.2; }
 }
-.sync-stack .sync-time { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: none; margin: 0; font-size: 0.75rem; line-height: 1.15; white-space: nowrap; text-align: center; }
+.sync-stack .sync-time { position: absolute; right: 0; left: auto; top: calc(100% + 4px); transform: none; width: max-content; max-width: 100%; margin: 0; font-size: 0.75rem; line-height: 1.2; white-space: normal; overflow-wrap: break-word; text-align: right; }
 .device-status {
   display: flex;
   align-items: center;
@@ -548,7 +548,7 @@ h2 { font-size: 1.05rem; }
 .student-actions .blank-button:hover { background: #f3f4f6; }
 .lede, .sub { color: var(--ink-soft); }
 .lede { margin: 6px 0 0; max-width: 62ch; }
-.appbar .sync-time { text-align: center; }
+.appbar .sync-time { text-align: right; }
 .sync-icon {
   display: inline-flex;
   flex-direction: row;
