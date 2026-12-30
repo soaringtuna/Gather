@@ -1,7 +1,8 @@
-import { classCsvName, classFolderName, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=25";
-import { courseMediaPaths, courseZipBytes, coursesFromZip, inflateCourseMedia, packCourse } from "./classfolder.js?v=1";
+import { classCsvName, classFolderName, coursesOnlyInFolder, mergeCourses, stateFromCsv } from "./csv.js?v=26";
+import { courseZipBytes, inspectClassZip, inspectLegacyCsv } from "./classfolder.js?v=2";
 import { workbookFile } from "./excel.js?v=2";
-import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createGatherFolder, downloadDriveBytes, downloadDriveFile, ensureChildFolder, findGatherFolder, googleAccountEmail, hasKnownClassFiles, keepClassFile, listChildFiles, listChildFolders, listCsvFiles, listFolderChoices, pickClassCsvFiles, rememberGoogleAccount, renameDriveFile, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashClassCsv, trashDriveFile, uploadDriveBytes } from "./drive.js?v=39";
+import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createDriveAdapter, createGatherFolder, findGatherFolder, googleAccountEmail, pickClassFiles, pickDriveFolder, rememberGoogleAccount, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashDriveFile } from "./drive.js?v=40";
+import { importPickedFiles, migrateFolderTree, readClassZips, syncCourseZip } from "./drivesync.js?v=1";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
 import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=22";
 import {
@@ -23,8 +24,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=63";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=75";
-import { APP_VERSION } from "./version.js?v=26";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=76";
+import { APP_VERSION } from "./version.js?v=27";
 import {
   activateLicence,
   canCreateClass,
@@ -34,7 +35,6 @@ import {
   deactivateLicenceDevice,
   ensureDevice,
   entitlementState,
-  extraClassSlots,
   fetchLicenceConfig,
   formatLicenceDate,
   listLicenceDevices,
@@ -243,14 +243,14 @@ const GUIDE_KEY = "class-record-guide-hidden";
 const GUIDE_WELCOME = "Welcome to Gather, a data collection system built by a 20 year veteran educator who was tired of wasting time using inefficient tools for collecting evidence in the classroom. If you are an educator in a classroom that needs to collect evidence of achievement, behaviour, learning skills or anything else efficiently, Gather was built for you!";
 const GUIDE_STEPS = [
   { title: "Welcome to Gather", body: GUIDE_WELCOME, page: "class" },
-  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. Gather looks for a folder named Gather.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
+  { title: "Google Drive", body: "Gather works best with Google Drive. In Setup, open the Google Drive tab and press Sign In. Gather saves each class as a zip file in a folder named Gather. Gather can open only the files it creates or that you pick.", page: "setup", fold: "google", target: "[data-action='google-sign-in']" },
   { title: "Add a class", body: "Open Setup from the menu at the top. Press Create a New Class, search the course code, and save the class.", page: "setup", fold: "course", target: ".setup-add" },
   { title: "Add the class list", body: "In Setup, open Students. Type one student on each line, then press Save Students.", page: "setup", fold: "students", target: "[data-fold='students']" },
   { title: "Connect the curriculum", body: "In Setup, open Curriculum and press Load Expectations From Curriculum. Choose overall expectations, specific expectations, or both.", page: "setup", fold: "expectations", target: "[data-action='reload-expectations']" },
   { title: "Add expectations", body: "In Curriculum, type any extra expectation on its own line, then press Save Expectation List. Learning skills have their own list.", page: "setup", fold: "expectations", target: "#expectation-list" },
   { title: "Make the first entry", body: "Open Collect. Press Choose Entry Criteria and choose the expectation. On Single, tap a student tile, choose a level, and save. On Multiple, select the students and press Submit Entries.", page: "class", target: ".floor" },
   { title: "Set a collection goal", body: "On the Collect page, Single and Multiple both include Data Collection Goals. Set a daily goal, a weekly goal, or both. A yellow tile is a student who is behind. The week starts on Monday, and you can change that date.", page: "class", target: ".week-plan" },
-  { title: "Sync the class", body: "Press Sync Data in the header when you want the latest files from Drive. After you are signed in, changes also upload on their own.", page: "class", target: ".sync-icon" },
+  { title: "Sync the class", body: "Press Sync Data in the header when you want the latest class zip files from Drive. After you are signed in, changes also upload on their own. Each class is one zip file you can open yourself.", page: "class", target: ".sync-icon" },
   { title: "Back up the class zip files", body: "In Setup, open Settings, then App Settings. Turn on Remind me to email a zip backup, and set how many days between reminders.", page: "setup", fold: "app-settings", target: "#backup-remind" },
 ];
 
@@ -829,7 +829,7 @@ function scheduleDriveSync() {
   if (pendingDelete) return;
   driveSyncTimer = setTimeout(() => {
     autoDriveSync();
-  }, 700);
+  }, 3000);
 }
 
 function syncNow() {
@@ -848,7 +848,7 @@ async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
   }
   const announce = announceClassFile;
   announceClassFile = false;
-  if (!db.courses.length && !loadNew) return;
+  if (!db.courses.length && !loadNew && !storedFolder()) return;
   driveBusy = true;
   let generation = syncGeneration;
   try {
@@ -868,7 +868,7 @@ async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
     generation = syncGeneration;
     setSyncStatus("syncing");
     const beforeCount = db.courses.length;
-    const savedClasses = await saveClassesToFolder(saved.token, folder.id, { includeNew: loadNew });
+    const savedClasses = await saveClassesToFolder(saved.token, folder.id, { includeNew: loadNew || !db.courses.length });
     if (!db.lastCourseId && db.courses[0]) {
       db.lastCourseId = db.courses[0].id;
       saveLocal();
@@ -889,7 +889,7 @@ async function autoDriveSync({ prompt = false, loadNew = false } = {}) {
       setSyncStatus("pending");
       driveSyncQueued = true;
     }
-    showToast(error.message || "The backup could not be saved.");
+    showToast(error.message || "The Drive copy could not be updated. Class data is still on this device. Press Sync Data to try again.");
     if (announce) remindToSyncNewClass();
   } finally {
     driveBusy = false;
@@ -1961,14 +1961,7 @@ async function removeStoredSubscriptionKey() {
 }
 
 function allowedIncomingCourses(incoming) {
-  const extra = coursesOnlyInFolder(db.courses, incoming);
-  const slots = extraClassSlots(db.courses.length, licenceRecord());
-  if (extra.length <= slots) return { allowed: incoming, held: [] };
-  const keep = new Set(extra.slice(0, Number.isFinite(slots) ? slots : extra.length));
-  return {
-    allowed: incoming.filter((course) => !extra.includes(course) || keep.has(course)),
-    held: extra.filter((course) => !keep.has(course)),
-  };
+  return { allowed: incoming || [], held: [] };
 }
 
 async function showUpgradeDialog(detail = "") {
@@ -5654,6 +5647,8 @@ function googleSetupBody() {
         <button type="button" class="primary drive-mark${signedIn ? " is-signed-in" : ""}" data-action="google-sign-in">${driveIcon()} <span id="google-sign-in-label">${esc(signInLabel())}</span></button>
         <button type="button" class="folder-choice${folderName ? "" : " is-empty"}" id="google-folder-name" data-action="choose-drive-folder" aria-label="${esc(t("Google Folder"))}">${esc(folderName || t("Choose Folder"))}</button>
       </div>
+      <p class="sub">${esc(t("Gather saves each class as a zip file in this folder. It can open only files it creates or that you pick."))}</p>
+      <button type="button" class="ghost full-button csv-action" data-action="import-folder-classes" ${signedIn ? "" : "disabled"}>${esc(t("Import Classes from Google Drive"))}</button>
       <button type="button" class="ghost full-button google-sign-out" id="google-sign-out" data-action="google-sign-out" ${signedIn ? "" : "disabled"}>${esc(t("Log Out"))}</button>`;
 }
 
@@ -5978,24 +5973,26 @@ function folderNameFor(course) {
   return classFolderName(course);
 }
 
-async function findClassFolder(token, folderId, course) {
-  const wanted = folderNameFor(course);
-  const folders = await listChildFolders(token, folderId);
-  const byProperty = folders.find((folder) => folder.appProperties?.courseId === course.id);
+function warningText(warnings) {
+  return (warnings || []).map((item) => item.message).filter(Boolean);
+}
+
+function showImportWarnings(warnings) {
+  const messages = warningText(warnings);
+  if (!messages.length) return;
+  showToast(messages[0], null, 7000);
+}
+
+function driveAdapter(token) {
+  return createDriveAdapter(token);
+}
+
+async function findClassZip(drive, folderId, course, children = null) {
+  const files = children || await drive.listChildren(folderId);
+  const byProperty = files.find((file) => file.appProperties?.courseId === course.id && String(file.name || "").toLowerCase().endsWith(".zip"));
   if (byProperty) return byProperty;
-  const byName = folders.find((folder) => folder.name === wanted);
-  if (byName) return byName;
-  for (const folder of folders) {
-    const files = await listChildFiles(token, folder.id);
-    const csv = files.find((file) => String(file.name || "").toLowerCase() === "class.csv");
-    if (!csv) continue;
-    try {
-      const parsed = stateFromCsv(await downloadDriveFile(token, csv.id));
-      if (parsed.courses?.some((item) => item.id === course.id)) return folder;
-    } catch {
-      /* A folder that is not a class folder stays untouched. */
-    }
-  }
+  const remembered = files.find((file) => file.id && file.appProperties?.courseId === course.id);
+  if (remembered) return remembered;
   return null;
 }
 
@@ -6003,21 +6000,20 @@ async function trashSyncedClass(course) {
   const token = storedGoogleToken();
   const folder = storedFolder();
   if (!token?.token || !canListDrive(token.scope) || !folder?.id) {
-    showToast("Sign in before the class folder can be deleted from the sync folder.");
+    showToast("Sign in before the class zip can be deleted from the sync folder.");
     return;
   }
   try {
-    const classFolder = await findClassFolder(token.token, folder.id, course);
-    let removed = false;
-    if (classFolder?.id) {
-      await trashDriveFile(token.token, classFolder.id);
-      removed = true;
+    const drive = driveAdapter(token.token);
+    const zip = await findClassZip(drive, folder.id, course);
+    if (!zip?.id) {
+      showToast("There is no class zip for this class in the sync folder.");
+      return;
     }
-    const oldName = classCsvName(course);
-    if (await trashClassCsv(token.token, folder.id, oldName)) removed = true;
-    showToast(removed ? "The class folder was deleted from the sync folder." : "There is no class folder for this class in the sync folder.");
+    await trashDriveFile(token.token, zip.id);
+    showToast("The class zip was deleted from the sync folder.");
   } catch (error) {
-    showToast(error.message || "The class folder could not be deleted from the sync folder.");
+    showToast(error.message || "The class zip could not be deleted from the sync folder.");
   }
 }
 
@@ -6064,142 +6060,16 @@ function asImportableCourse(course, fileName, usedIds) {
   const next = JSON.parse(JSON.stringify(course));
   next.id = uid("course");
   next.importFileName = fileName || "";
-  const label = String(fileName || "").replace(/\.csv$/i, "").trim();
+  const label = String(fileName || "").replace(/\.(csv|zip)$/i, "").trim();
   if (label) next.name = label;
   usedIds.add(next.id);
   return next;
 }
 
-async function coursesFromCsvFiles(token, files, { keepCopies = false } = {}) {
-  const byId = new Map();
-  const copies = [];
-  const usedIds = new Set();
-  for (const file of files) {
-    const text = await downloadDriveFile(token, file.id);
-    try {
-      const parsed = stateFromCsv(text);
-      if (!Array.isArray(parsed.courses) || !parsed.courses.length) continue;
-      await keepClassFile(token, file);
-      for (const course of parsed.courses) {
-        if (keepCopies) copies.push(asImportableCourse(course, file.name, usedIds));
-        else {
-          const previous = byId.get(course.id);
-          if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
-        }
-      }
-    } catch {
-      /* A CSV that is not a class file stays untouched. */
-    }
-  }
-  return keepCopies ? copies : [...byId.values()];
-}
-
-async function courseFromClassFolder(token, folder) {
-  const files = await listChildFiles(token, folder.id);
-  const csvFile = files.find((file) => String(file.name || "").toLowerCase() === "class.csv");
-  if (!csvFile) return [];
-  const csv = await downloadDriveFile(token, csvFile.id);
-  const parsed = stateFromCsv(csv);
-  if (!parsed.courses?.length) return [];
-  const media = new Map();
-  const children = await listChildFolders(token, folder.id);
-  for (const child of children) {
-    const directory = child.name === "voice memos" ? "voice memos" : child.name === "images" ? "images" : "";
-    if (!directory) continue;
-    for (const file of await listChildFiles(token, child.id)) {
-      media.set(`${directory}/${file.name}`, await downloadDriveBytes(token, file.id));
-    }
-  }
-  const needed = new Set(courseMediaPaths(csv));
-  for (const path of needed) {
-    if (!media.has(path)) {
-      /* A missing photo or voice memo stays empty rather than blocking the class. */
-    }
-  }
-  return parsed.courses.map((course) => inflateCourseMedia(course, media));
-}
-
-async function readClassesFromFolder(token, folderId) {
-  const byId = new Map();
-  const remember = (course) => {
-    if (!course?.id) return;
-    const previous = byId.get(course.id);
-    if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
-  };
-  for (const folder of await listChildFolders(token, folderId)) {
-    try {
-      for (const course of await courseFromClassFolder(token, folder)) remember(course);
-    } catch {
-      /* A folder that is not a class folder stays untouched. */
-    }
-  }
-  const loose = await coursesFromCsvFiles(token, await listCsvFiles(token, folderId));
-  for (const course of loose) {
-    if (!byId.has(course.id)) remember(course);
-  }
-  return [...byId.values()];
-}
-
-function mergeImportedCourses(current, incoming) {
-  const byId = new Map((current || []).map((course) => [course.id, course]));
-  for (const course of incoming || []) {
-    const previous = byId.get(course.id);
-    if (!previous || (course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(course.id, course);
-  }
-  return [...byId.values()];
-}
-
-function askCopiedCsvChoice(folderName, foundCount) {
-  const lead = t("Choose any older class files in {folder}. A file you select can be imported, including a copy.", { folder: folderName });
-  const continueButton = foundCount ? `<button class="primary" value="continue" type="submit">${esc(t("Continue"))}</button>` : "";
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Import Classes"))}</h2><p>${esc(lead)}</p><menu class="stack-menu">
-    <button class="primary" value="choose" type="submit">${esc(t("Choose Files"))}</button>
-    ${continueButton}
-    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
-  </menu></form>`;
-  modalEl.showModal();
-  return new Promise((resolve) => {
-    let choice = "";
-    modalEl.querySelectorAll("button[value]").forEach((button) => {
-      button.addEventListener("click", () => {
-        choice = button.value;
-      });
-    });
-    modalEl.addEventListener("close", () => {
-      const value = choice || modalEl.returnValue;
-      resolve(value === "choose" || value === "continue" ? value : "");
-    }, { once: true });
-  });
-}
-
-async function recoverClassFiles(token, folderId) {
-  const choose = await confirmAction(t("Gather cannot open the older class files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
-  if (!choose) return [];
-  const files = await pickClassCsvFiles(token, folderId, t("Choose Files"));
-  return coursesFromCsvFiles(token, files);
-}
-
 function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = null } = {}) {
   if (!remoteCourses.length) return 0;
   if (!includeNew && coursesOnlyInFolder(db.courses, remoteCourses).length === remoteCourses.length) return 0;
-  let incoming = remoteCourses;
-  let held = [];
-  if (includeNew) {
-    const limited = allowedIncomingCourses(remoteCourses);
-    incoming = limited.allowed;
-    held = limited.held;
-    if (newCourses) newCourses = allowedIncomingCourses(newCourses).allowed;
-  }
-  incoming = incoming.filter((course) => {
-    const local = db.courses.find((item) => item.id === course.id);
-    return !local || !courseReadOnly(local);
-  });
-  if (newCourses) {
-    newCourses = newCourses.filter((course) => {
-      const local = db.courses.find((item) => item.id === course.id);
-      return !local || !courseReadOnly(local);
-    });
-  }
+  const incoming = remoteCourses;
   const before = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
   const email = db.backupEmail;
   const last = db.lastCourseId;
@@ -6215,64 +6085,90 @@ function applyRemoteClasses(remoteCourses, { includeNew = true, newCourses = nul
   reapplyRestoredEntries();
   saveLocal();
   const after = db.courses.reduce((sum, course) => sum + course.entries.length, 0);
-  if (held.length) {
-    upgradePrompt = t("{count} more classes are in the Google folder. Subscribe to Gather Plus to add them.", { count: held.length });
+  const locked = lockedClasses();
+  if (locked) {
+    upgradePrompt = locked === 1
+      ? t("You're on the Free plan. 1 class is locked (read-only).")
+      : t("You're on the Free plan. {count} classes are locked (read-only).", { count: locked });
   }
   return Math.max(0, after - before);
 }
 
+async function recoverFolderAccess(token, folderId) {
+  const choose = await confirmAction(t("Gather cannot open the older class files from this Google account yet. Choose those files so they can be loaded again."), "Choose Files");
+  if (!choose) return [];
+  const files = await pickClassFiles(token, t("Choose Files"));
+  const imported = await importPickedFiles(driveAdapter(token), files);
+  showImportWarnings(imported.warnings);
+  return imported.courses;
+}
+
+async function ensureMigrated(token, folderId) {
+  const drive = driveAdapter(token);
+  const migrated = await migrateFolderTree(drive, folderId);
+  if (migrated.inaccessible) {
+    const recovered = await recoverFolderAccess(token, folderId);
+    if (recovered.length) applyRemoteClasses(recovered, { includeNew: true });
+    const created = await createGatherFolder(token);
+    rememberFolder(created);
+    showToast(t("Gather could not open the old folder, so a new Gather folder was created. The old files were left in place."));
+    return { folderId: created.id, migrated, recovered };
+  }
+  if (migrated.converted.length) {
+    showToast(t("Older class folders were copied into zip files. The old folders were left in place as a backup."), null, 7000);
+  }
+  showImportWarnings(migrated.warnings);
+  return { folderId, migrated, recovered: [] };
+}
+
+async function readClassesFromFolder(token, folderId) {
+  const drive = driveAdapter(token);
+  const ready = await ensureMigrated(token, folderId);
+  const listed = await readClassZips(drive, ready.folderId);
+  showImportWarnings(listed.warnings);
+  const byId = new Map();
+  for (const item of listed.courses) {
+    const previous = byId.get(item.course.id);
+    if (!previous || (item.course.entries?.length || 0) >= (previous.entries?.length || 0)) byId.set(item.course.id, item.course);
+  }
+  return [...byId.values()];
+}
+
 async function saveClassesToFolder(token, folderId, { merge = true, includeNew = false } = {}) {
   let added = 0;
+  const ready = await ensureMigrated(token, folderId);
+  folderId = ready.folderId;
+  const drive = driveAdapter(token);
+  if (ready.migrated?.converted?.length) includeNew = true;
   if (merge) added = applyRemoteClasses(await readClassesFromFolder(token, folderId), { includeNew });
   if (!db.courses.length) return { names: [], added, created: [] };
-  const folderName = storedFolder()?.name || "the sync folder";
-  const missing = [];
+  const listed = await readClassZips(drive, folderId);
   const names = [];
+  const created = [];
   for (const course of db.courses) {
-    const name = folderNameFor(course);
-    names.push(name);
-    const existing = await findClassFolder(token, folderId, course);
-    if (!existing) missing.push(name);
-    await saveCourseFolder(token, folderId, course, name, existing);
-    await removeOldClassCsv(token, folderId, course);
-  }
-  if (missing.length === 1) showToast("There is no class folder for {name} in {folder}. A new folder will be created there.", { name: missing[0], folder: folderName });
-  else if (missing.length) showToast("There is no class folder for {count} classes in {folder}. New folders will be created there.", { count: missing.length, folder: folderName });
-  return { names, added, created: missing };
-}
-
-async function saveCourseFolder(token, parentId, course, name, existing) {
-  const folder = existing || await ensureChildFolder(token, parentId, name, { gather: "class-folder", courseId: course.id });
-  if (existing && existing.name !== name) await renameDriveFile(token, folder.id, name);
-  const packed = packCourse(course);
-  const images = await ensureChildFolder(token, folder.id, "images");
-  const voices = await ensureChildFolder(token, folder.id, "voice memos");
-  const kept = new Set();
-  for (const file of packed.files) {
-    const directory = file.path.startsWith("images/") ? images : voices;
-    const fileName = file.path.split("/").pop();
-    kept.add(`${directory.id}/${fileName}`);
-    await uploadDriveBytes(token, directory.id, fileName, file.bytes, file.mime || "application/octet-stream");
-  }
-  for (const directory of [images, voices]) {
-    for (const file of await listChildFiles(token, directory.id)) {
-      if (!kept.has(`${directory.id}/${file.name}`)) await trashDriveFile(token, file.id);
+    const readOnly = courseReadOnly(course);
+    const existing = listed.files.find((file) => file.appProperties?.courseId === course.id)
+      || listed.courses.find((item) => item.course.id === course.id)?.file
+      || null;
+    if (!existing) created.push(course.code || course.name || "Class");
+    const synced = await syncCourseZip(drive, folderId, course, {
+      file: existing,
+      readOnly,
+      existingFiles: listed.files,
+    });
+    if (synced.course && !readOnly) {
+      const index = db.courses.findIndex((item) => item.id === course.id);
+      if (index >= 0) db.courses[index] = synced.course;
+    } else if (synced.course && readOnly) {
+      const index = db.courses.findIndex((item) => item.id === course.id);
+      if (index >= 0) db.courses[index] = mergeCourses([db.courses[index]], [synced.course], { includeNew: false })[0];
     }
+    names.push(synced.file?.name || course.code || course.name);
   }
-  await uploadDriveBytes(token, folder.id, "class.csv", new TextEncoder().encode(packed.csv), "text/csv");
-}
-
-async function removeOldClassCsv(token, folderId, course) {
-  const files = await listCsvFiles(token, folderId);
-  for (const file of files) {
-    try {
-      const parsed = stateFromCsv(await downloadDriveFile(token, file.id));
-      if (!parsed.courses?.some((item) => item.id === course.id)) continue;
-      await trashDriveFile(token, file.id);
-    } catch {
-      /* An older file that cannot be read stays in the folder. */
-    }
-  }
+  saveLocal();
+  if (created.length === 1) showToast("There is no class zip for {name} in {folder}. A new zip will be created there.", { name: created[0], folder: storedFolder()?.name || "the sync folder" });
+  else if (created.length) showToast("There is no class zip for {count} classes in {folder}. New zip files will be created there.", { count: created.length, folder: storedFolder()?.name || "the sync folder" });
+  return { names, added, created };
 }
 
 function savedClassMessage(names, folderName) {
@@ -6285,43 +6181,6 @@ function folderClassLabel(course) {
   const period = course.period ? `Period ${course.period}` : "No Period";
   const file = course.importFileName ? ` · ${course.importFileName}` : "";
   return `${code} · ${period}${file}`;
-}
-
-function askImportFolderClasses(courses) {
-  const items = courses.map((course, index) => `<li><label class="check"><input type="checkbox" name="import-course" value="${index}" checked /> ${esc(folderClassLabel(course))}</label></li>`).join("");
-  const lead = courses.length === 1
-    ? t("This class is in the Google folder and is not on this device. Choose it to import, or sync only the classes already on this device.")
-    : t("These classes are in the Google folder and are not on this device. Choose which ones to import, or sync only the classes already on this device.");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Classes in the Google Folder"))}</h2><p>${esc(lead)}</p><ul class="import-list">${items}</ul><p class="sub" id="import-choice-note"></p><menu class="stack-menu">
-    <button class="primary" value="import" type="submit">${esc(t("Import Selected Classes"))}</button>
-    <button class="primary" value="match" type="submit">${esc(t("Sync Matching Classes Only"))}</button>
-    <button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button>
-  </menu></form>`;
-  const form = modalEl.querySelector("form");
-  let choice = null;
-  form.addEventListener("submit", (event) => {
-    const value = event.submitter?.value || "";
-    if (value === "match") {
-      choice = { includeNew: false, courses: [] };
-      return;
-    }
-    if (value !== "import") {
-      choice = null;
-      return;
-    }
-    const picked = [...form.querySelectorAll("input[name='import-course']:checked")].map((box) => courses[Number(box.value)]).filter(Boolean);
-    if (!picked.length) {
-      event.preventDefault();
-      const note = document.getElementById("import-choice-note");
-      if (note) note.textContent = "Choose at least one class, or sync only the classes already on this device.";
-      return;
-    }
-    choice = { includeNew: true, courses: picked };
-  });
-  modalEl.showModal();
-  return new Promise((resolve) => {
-    modalEl.addEventListener("close", () => resolve(choice), { once: true });
-  });
 }
 
 function askConfirmFolderImport(courses, folderName) {
@@ -6377,33 +6236,20 @@ async function importClassesFromFolder() {
       setSyncStatus(before);
       return;
     }
-    let remote = await readClassesFromFolder(saved.token, folder.id);
-    const copies = await askCopiedCsvChoice(folder.name, remote.length);
-    if (copies === "choose") {
-      const files = await pickClassCsvFiles(saved.token, folder.id, t("Choose older class files"));
-      if (!files.length && !remote.length) {
-        showToast("Import cancelled.");
-        setSyncStatus(before);
-        return;
-      }
-      const picked = await coursesFromCsvFiles(saved.token, files, { keepCopies: true });
-      if (files.length && !picked.length && !remote.length) {
-        showToast("Those files are not Gather class files.");
-        setSyncStatus(before);
-        return;
-      }
-      remote = mergeImportedCourses(remote, picked);
-    } else if (copies !== "continue") {
+    const files = await pickClassFiles(saved.token, t("Choose class zip files"));
+    if (!files.length) {
       showToast("Import cancelled.");
       setSyncStatus(before);
       return;
     }
-    if (!remote.length) {
-      showToast("There are no class folders in {folder}.", { folder: folder.name });
+    const imported = await importPickedFiles(driveAdapter(saved.token), files);
+    showImportWarnings(imported.warnings);
+    if (!imported.courses.length) {
+      showToast(imported.warnings[0]?.message || "Those files are not Gather class files.");
       setSyncStatus(before);
       return;
     }
-    const selected = await askConfirmFolderImport(remote, folder.name);
+    const selected = await askConfirmFolderImport(imported.courses, folder.name);
     if (!selected?.length) {
       showToast("Import cancelled.");
       setSyncStatus(before);
@@ -6703,57 +6549,6 @@ function refreshGoogleFields() {
   paintDeviceStatus();
 }
 
-function askDriveFolder(token) {
-  const stack = [{ id: "root", name: t("My Drive"), driveId: "" }];
-  let request = 0;
-  modalEl.classList.add("drive-folder");
-  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
-  const paint = async () => {
-    const here = stack[stack.length - 1];
-    const ticket = ++request;
-    modalEl.innerHTML = `<form method="dialog"><h2>${esc(t("Choose Folder"))}</h2><p class="folder-path">${esc(stack.map((item) => item.name).join(" / "))}</p><div class="folder-list"><p>${esc(t("Loading folders."))}</p></div><menu><button class="ghost" type="button" data-folder-back ${stack.length > 1 ? "" : "hidden"}>${esc(t("Back"))}</button><button class="ghost" value="cancel" type="submit">${esc(t("Cancel"))}</button><button class="primary" value="ok" type="submit">${esc(t("Use This Folder"))}</button></menu></form>`;
-    if (!modalEl.open) modalEl.showModal();
-    try {
-      const choice = await listFolderChoices(token, here.id, here.driveId);
-      if (ticket !== request || !modalEl.open) return;
-      const buttons = [
-        ...choice.folders.map((folder) => `<button type="button" data-open-folder="${esc(folder.id)}" data-folder-name="${esc(folder.name)}">${esc(folder.name)}</button>`),
-      ];
-      const shared = choice.drives.map((drive) => `<button type="button" data-open-drive="${esc(drive.id)}" data-folder-name="${esc(drive.name)}">${esc(drive.name)}</button>`);
-      const list = modalEl.querySelector(".folder-list");
-      if (!list) return;
-      list.innerHTML = `${buttons.join("") || `<p>${esc(t("No folders in this folder."))}</p>`}${shared.length ? `<p class="folder-heading">${esc(t("Shared drives"))}</p>${shared.join("")}` : ""}`;
-    } catch (error) {
-      if (ticket !== request || !modalEl.open) return;
-      const list = modalEl.querySelector(".folder-list");
-      if (list) list.innerHTML = `<p>${esc(t(error.message || "The folders could not be read."))}</p>`;
-    }
-  };
-  const onClick = (event) => {
-    const open = event.target.closest?.("[data-open-folder], [data-open-drive]");
-    if (open) {
-      const driveId = open.dataset.openDrive ? open.dataset.openDrive : stack[stack.length - 1].driveId;
-      stack.push({ id: open.dataset.openDrive || open.dataset.openFolder, name: open.dataset.folderName || "Folder", driveId });
-      paint();
-      return;
-    }
-    if (event.target.closest?.("[data-folder-back]") && stack.length > 1) {
-      stack.pop();
-      paint();
-    }
-  };
-  modalEl.addEventListener("click", onClick);
-  paint();
-  return new Promise((resolve) => {
-    modalEl.addEventListener("close", () => {
-      modalEl.removeEventListener("click", onClick);
-      modalEl.classList.remove("drive-folder");
-      const here = stack[stack.length - 1];
-      resolve(modalEl.returnValue === "ok" && here?.id ? { id: here.id, name: here.name } : null);
-    }, { once: true });
-  });
-}
-
 async function chooseDriveFolder(button) {
   if (!googleSignedIn()) {
     showToast("Sign in first.");
@@ -6768,7 +6563,7 @@ async function chooseDriveFolder(button) {
       showToast("Sign in first.");
       return;
     }
-    const folder = await askDriveFolder(saved.token);
+    const folder = await pickDriveFolder(saved.token);
     if (!folder) return;
     rememberFolder(folder);
     showToast(t("Google folder set to {name}.", { name: folder.name }));
@@ -6829,18 +6624,20 @@ async function drivePull({ stay = false } = {}) {
       saveLocal();
     }
     const generation = syncGeneration;
-    const savedClasses = await saveClassesToFolder(saved.token, folder.id, { merge: false });
+    const savedClasses = await saveClassesToFolder(saved.token, storedFolder()?.id || folder.id, { merge: false });
     if (syncGeneration !== generation) {
       setSyncStatus("pending");
     } else {
       noteDriveSync();
       setSyncStatus("saved");
     }
-    const addedText = added ? ` ${added} new ${added === 1 ? "entry" : "entries"} added.` : "";
-    const message = !remote.length
-      ? savedClassMessage(savedClasses.names, folder.name)
-      : `Synced ${savedClasses.names.length} ${savedClasses.names.length === 1 ? "class" : "classes"} from ${folder.name}.${addedText || " Everything in the folder is already on this device."}`;
-    showToast(message);
+    if (!remote.length) {
+      showToast(savedClasses.names.length === 1 ? "Saved {name} in {folder}." : "Saved {count} class files in {folder}.", savedClasses.names.length === 1 ? { name: savedClasses.names[0], folder: folder.name } : { count: savedClasses.names.length, folder: folder.name });
+    } else if (added) {
+      showToast(savedClasses.names.length === 1 ? "Synced {count} class from {folder}. {added} new entries added." : "Synced {count} classes from {folder}. {added} new entries added.", { count: savedClasses.names.length, folder: folder.name, added });
+    } else {
+      showToast(savedClasses.names.length === 1 ? "Synced {count} class from {folder}. Everything in the folder is already on this device." : "Synced {count} classes from {folder}. Everything in the folder is already on this device.", { count: savedClasses.names.length, folder: folder.name });
+    }
     const place = stay ? window.scrollY : 0;
     render();
     if (upgradePrompt) showUpgradeDialog(upgradePrompt);
@@ -7554,7 +7351,7 @@ async function onClick(event) {
   if (action === "delete-course") {
     const name = course.code || course.name;
     const ok = await confirmDetails({
-      body: `<p>${esc(t("Delete {name}? The class and all of its data that is temporarily in the app will be deleted. The class folder stays in the sync folder unless you check the box below.", { name }))}</p><label class="check"><input id="delete-drive-csv" type="checkbox" /> ${esc(t("Also delete the class folder from the sync folder."))}</label>`,
+      body: `<p>${esc(t("Delete {name}? The class and all of its data that is temporarily in the app will be deleted. The class zip stays in the sync folder unless you check the box below.", { name }))}</p><label class="check"><input id="delete-drive-csv" type="checkbox" /> ${esc(t("Also delete the class zip from the sync folder."))}</label>`,
     });
     const removeFile = document.getElementById("delete-drive-csv")?.checked;
     if (!ok) return;
@@ -8354,32 +8151,34 @@ async function onImport(event) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const zip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
     let incoming;
+    let warnings = [];
     if (zip) {
-      incoming = normalizeState({ courses: await coursesFromZip(bytes) }).courses;
+      const inspected = await inspectClassZip(bytes, file.name);
+      warnings = inspected.warnings;
+      if (!inspected.courses.length) throw new Error(inspected.warnings[0]?.message || "missing");
+      incoming = normalizeState({ courses: inspected.courses }).courses;
     } else {
       const text = new TextDecoder().decode(bytes).trim();
-      const parsed = text.startsWith("{") ? JSON.parse(text) : stateFromCsv(text);
-      if (!parsed || !Array.isArray(parsed.courses) || !parsed.courses.length) throw new Error("missing");
-      incoming = normalizeState(parsed).courses;
+      if (text.startsWith("{")) {
+        const parsed = JSON.parse(text);
+        if (!parsed || !Array.isArray(parsed.courses) || !parsed.courses.length) throw new Error("missing");
+        incoming = normalizeState(parsed).courses;
+      } else {
+        const inspected = inspectLegacyCsv(text, file.name);
+        warnings = inspected.warnings;
+        if (!inspected.courses.length) throw new Error("missing");
+        incoming = normalizeState({ courses: inspected.courses }).courses;
+      }
     }
     if (!incoming.length) throw new Error("missing");
-    const limited = allowedIncomingCourses(incoming);
-    const writable = limited.allowed.filter((course) => {
-      const local = db.courses.find((item) => item.id === course.id);
-      return !local || !courseReadOnly(local);
-    });
     const label = incoming.length === 1 ? (incoming[0].code || incoming[0].name || "this class") : `${incoming.length} classes`;
     const ok = await confirmAction(`Update ${label} from this file? Other classes on this device stay.`, "Import");
     if (!ok) return;
-    if (!writable.length) {
-      showUpgradeDialog(t("This backup has more than 1 class. The file is unchanged. Subscribe to Gather Plus to import every class."));
-      return;
-    }
-    limited.allowed = writable;
     const order = db.courses.map((course) => course.id);
     const merged = new Map(db.courses.map((course) => [course.id, course]));
-    for (const course of limited.allowed) {
-      merged.set(course.id, course);
+    for (const course of incoming) {
+      const local = merged.get(course.id);
+      merged.set(course.id, local ? mergeCourses([local], [course], { includeNew: false })[0] : course);
       if (!order.includes(course.id)) order.push(course.id);
     }
     const email = db.backupEmail;
@@ -8388,12 +8187,16 @@ async function onImport(event) {
     persist();
     location.hash = db.lastCourseId ? hrefFor(db.lastCourseId, keptTab) : "#/";
     showToast("Backup imported.");
+    showImportWarnings(warnings);
     render();
-    if (limited.held.length) {
-      showUpgradeDialog(t("Imported the classes this free copy can keep. {count} more classes are still in the zip file. Subscribe to Gather Plus, then import the file again.", { count: limited.held.length }));
+    const locked = lockedClasses();
+    if (locked) {
+      showUpgradeDialog(locked === 1
+        ? t("You're on the Free plan. 1 class is locked (read-only).")
+        : t("You're on the Free plan. {count} classes are locked (read-only).", { count: locked }));
     }
-  } catch {
-    showToast("That file is not a Gather class zip.");
+  } catch (error) {
+    showToast(error.message && error.message !== "missing" ? error.message : "That file is not a Gather class zip.");
   }
 }
 

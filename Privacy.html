@@ -24,7 +24,7 @@
   <body>
     <main>
       <h1>Privacy Policy for Gather</h1>
-      <p><strong>Effective Date:</strong> December 27, 2026</p>
+      <p><strong>Effective Date:</strong> December 30, 2026</p>
       <p><strong>App URL:</strong> <a href="https://www.gather-ed.ca">https://www.gather-ed.ca</a></p>
       <p><strong>Contact:</strong> <a href="mailto:marc.andre.filion@gmail.com">marc.andre.filion@gmail.com</a></p>
 
@@ -33,11 +33,11 @@
 
       <h2>2. Class records</h2>
       <p>Gather is used by a teacher to keep classroom records. Those records can include student names, seating, notes, achievement levels, photos, voice notes, and hall-pass times.</p>
-      <p>Gather does not keep a teacher’s class records in a Gather account or database. The records are stored in the browser on the device being used. If the teacher signs in to Google Drive, Gather also saves each class in a folder the teacher chooses. That folder is in the teacher’s Google account, or in a shared drive the teacher can use. Photos and voice notes are saved as separate files in that class folder.</p>
+      <p>Gather does not keep a teacher’s class records in a Gather account or database. The records are stored in the browser on the device being used. If the teacher signs in to Google Drive, Gather also saves each class as a zip file in a Gather folder. That folder is in the teacher’s Google account. Photos and voice notes are inside that zip file.</p>
       <p>A teacher can also download a zip backup of a class, or import a zip or an older class file. Those files stay with the teacher.</p>
 
       <h2>3. Google sign-in</h2>
-      <p>Google sign-in is optional. If a teacher signs in, Gather asks Google for the teacher’s email address and permission to use Google Drive. Gather uses that permission to save and open class folders in the Drive folder the teacher chooses.</p>
+      <p>Google sign-in is optional. If a teacher signs in, Gather asks Google for the teacher’s email address and permission to use Google Drive files that Gather creates or that the teacher picks. Gather uses that permission to save and open class zip files in the Gather folder, and to import a class zip or an older class file the teacher chooses.</p>
       <p>To keep the teacher signed in, Gather stores an encrypted Google sign-in token in a cookie on the teacher’s browser. The cookie is used only to get a new Google access token. It does not contain class records. Signing out of Google in Gather removes that cookie and asks Google to revoke the sign-in.</p>
       <p>The browser also stores the Google account email and a short-lived Google access token so the teacher can stay signed in on that device.</p>
 
@@ -52,7 +52,7 @@
       <p>When a teacher subscribes, Stripe collects the payment details and the email address used at checkout. Gather’s server uses that Stripe checkout, the Stripe customer ID, and the subscription ID to create a signed licence key. The licence key can include the checkout email, the plan, the expiry date, and those Stripe IDs.</p>
       <p>The licence key is stored in the browser on the device being used so Gather Plus can keep working offline. A teacher can copy the key and enter it on another device. Gather does not keep a teacher account or a licence database.</p>
       <p>Stripe payment is separate from Google sign-in and Google Drive. Subscribing does not give Gather access to class records, and Google Drive sync does not send class records to Stripe.</p>
-      <p>Class records stay in the browser, in a zip backup, or in the teacher’s Google Drive folder. They are not sent to Stripe.</p>
+      <p>Class records stay in the browser, in a zip backup, or in the teacher’s Google Drive Gather folder. They are not sent to Stripe.</p>
 
       <h2>6. Choices</h2>
       <p>A teacher can use Gather without signing in to Google. In that case, class records stay in that browser until they are synced, downloaded, or cleared.</p>
@@ -64,6 +64,6 @@
       <p class="app-version"></p>
       <p><a href="/">Back to Gather</a></p>
     </main>
-    <script type="module">import { APP_VERSION } from "./js/version.js?v=26"; document.querySelector(".app-version").textContent = APP_VERSION;</script>
+    <script type="module">import { APP_VERSION } from "./js/version.js?v=27"; document.querySelector(".app-version").textContent = APP_VERSION;</script>
   </body>
 </html>
