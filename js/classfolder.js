@@ -1,5 +1,5 @@
-import { classFolderName, courseToCsv, stateFromCsv } from "./csv.js?v=25";
-import { unzip, zipStore } from "./zip.js?v=1";
+import { classDriveZipName, classFolderName, courseToCsv, mergeCourses, stateFromCsv } from "./csv.js";
+import { unzip, zipStore } from "./zip.js";
 
 const IMAGE_DIR = "images";
 const VOICE_DIR = "voice memos";
@@ -133,7 +133,7 @@ export function courseZipName(course) {
   return `${classFolderName(course)}.zip`;
 }
 
-export function courseZipBytes(course) {
+function zipFilesForCourse(course) {
   const packed = packCourse(course);
   const encoder = new TextEncoder();
   const files = [
@@ -146,7 +146,27 @@ export function courseZipBytes(course) {
   if (!packed.files.some((file) => file.path.startsWith(`${VOICE_DIR}/`))) {
     files.push({ name: `${packed.folderName}/${VOICE_DIR}/`, data: new Uint8Array() });
   }
+  return { packed, files };
+}
+
+export function courseZipBytes(course) {
+  const { packed, files } = zipFilesForCourse(course);
   return { name: `${packed.folderName}.zip`, bytes: zipStore(files), folderName: packed.folderName };
+}
+
+export function classDriveZipBytes(course, usedNames = []) {
+  const { packed, files } = zipFilesForCourse(course);
+  return {
+    name: classDriveZipName(course, usedNames),
+    bytes: zipStore(files),
+    folderName: packed.folderName,
+  };
+}
+
+export function mergeClassCopies(localCourse, remoteCourse) {
+  if (!localCourse) return remoteCourse;
+  if (!remoteCourse) return localCourse;
+  return mergeCourses([localCourse], [remoteCourse], { includeNew: false })[0];
 }
 
 function folderPrefix(csvPath) {
@@ -155,24 +175,103 @@ function folderPrefix(csvPath) {
   return slash === -1 ? "" : clean.slice(0, slash + 1);
 }
 
-export async function coursesFromZip(buffer) {
-  const files = await unzip(buffer);
+function warning(code, message, extra = {}) {
+  return { code, message, ...extra };
+}
+
+export function inspectLegacyCsv(text, fileName = "") {
+  const warnings = [];
+  try {
+    const parsed = stateFromCsv(text);
+    if (!parsed.courses?.length) {
+      return { ok: false, courses: [], warnings: [warning("missing-csv", "That file is not a Gather class file.", { fileName })] };
+    }
+    warnings.push(warning("legacy-csv", "This older class file has no photos or voice notes. The class list and notes were imported.", { fileName }));
+    return { ok: true, courses: parsed.courses, warnings };
+  } catch {
+    return { ok: false, courses: [], warnings: [warning("missing-csv", "That file is not a Gather class file.", { fileName })] };
+  }
+}
+
+export async function inspectClassZip(buffer, fileName = "") {
+  const warnings = [];
+  let files;
+  try {
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+      return { ok: false, courses: [], warnings: [warning("corrupt", "That zip file could not be opened.", { fileName })], files: [] };
+    }
+    files = await unzip(bytes);
+  } catch {
+    return { ok: false, courses: [], warnings: [warning("corrupt", "That zip file could not be opened.", { fileName })], files: [] };
+  }
   const classCsv = files.filter((file) => /(^|\/)class\.csv$/i.test(file.name));
-  const csvFiles = classCsv.length ? classCsv : files.filter((file) => file.name.toLowerCase().endsWith(".csv"));
+  const looseCsv = files.filter((file) => file.name.toLowerCase().endsWith(".csv") && !/(^|\/)class\.csv$/i.test(file.name));
+  if (!classCsv.length && !looseCsv.length) {
+    return { ok: false, courses: [], warnings: [warning("missing-csv", "That zip file has no class.csv file.", { fileName })], files };
+  }
+  if (!classCsv.length && looseCsv.length) {
+    warnings.push(warning("legacy-csv", "This zip has an older class file and no class.csv. Gather imported what it could read.", { fileName }));
+  }
+  const nested = classCsv.some((file) => file.name.replaceAll("\\", "/").split("/").filter(Boolean).length > 2);
+  if (nested) {
+    warnings.push(warning("nested-folder", "That zip file has an extra folder around the class. Gather still imported the class inside it.", { fileName }));
+  }
+  const csvFiles = classCsv.length ? classCsv : looseCsv;
   const courses = [];
   const decoder = new TextDecoder();
+  const missingMedia = [];
   for (const csvFile of csvFiles) {
-    const parsed = stateFromCsv(decoder.decode(csvFile.data));
+    let parsed;
+    try {
+      parsed = stateFromCsv(decoder.decode(csvFile.data));
+    } catch {
+      warnings.push(warning("missing-csv", "A class file in that zip could not be read.", { fileName, path: csvFile.name }));
+      continue;
+    }
     if (!parsed.courses?.length) continue;
     const prefix = folderPrefix(csvFile.name);
     const media = new Map();
     for (const file of files) {
-      if (!file.name.startsWith(prefix)) continue;
-      const relative = file.name.slice(prefix.length);
+      if (prefix && !file.name.startsWith(prefix)) continue;
+      const relative = prefix ? file.name.slice(prefix.length) : file.name;
       const path = safeMediaPath(relative);
       if (path) media.set(path, file.data);
     }
+    for (const path of courseMediaPaths(decoder.decode(csvFile.data))) {
+      if (!media.has(path)) missingMedia.push(path);
+    }
     for (const course of parsed.courses) courses.push(inflateCourseMedia(course, media));
   }
-  return courses;
+  if (missingMedia.length) {
+    warnings.push(warning("missing-media", "Some photos or voice notes named in the class file are missing from the zip. The class was imported, and those entries stay without that media.", { fileName, paths: missingMedia }));
+  }
+  if (!courses.length) {
+    return { ok: false, courses: [], warnings: [...warnings, warning("missing-csv", "That zip file has no Gather class data.", { fileName })], files };
+  }
+  return { ok: true, courses, warnings, files };
+}
+
+export async function coursesFromZip(buffer) {
+  const inspected = await inspectClassZip(buffer);
+  if (!inspected.ok) throw new Error(inspected.warnings[0]?.message || "That file is not a Gather class zip.");
+  return inspected.courses;
+}
+
+export function zipBytesFromFolderTree({ folderName, csv, media }) {
+  const encoder = new TextEncoder();
+  const files = [{ name: `${folderName}/class.csv`, data: encoder.encode(csv) }];
+  const mediaMap = media instanceof Map ? media : new Map(Object.entries(media || {}));
+  for (const [path, bytes] of mediaMap) {
+    const clean = safeMediaPath(path);
+    if (!clean) continue;
+    files.push({ name: `${folderName}/${clean}`, data: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes) });
+  }
+  if (![...mediaMap.keys()].some((path) => String(path).startsWith(`${IMAGE_DIR}/`))) {
+    files.push({ name: `${folderName}/${IMAGE_DIR}/`, data: new Uint8Array() });
+  }
+  if (![...mediaMap.keys()].some((path) => String(path).startsWith(`${VOICE_DIR}/`))) {
+    files.push({ name: `${folderName}/${VOICE_DIR}/`, data: new Uint8Array() });
+  }
+  return zipStore(files);
 }

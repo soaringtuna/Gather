@@ -101,6 +101,15 @@ export function classFolderName(course) {
   return parts.join(" ").slice(0, 120);
 }
 
+export function classDriveZipName(course, usedNames = []) {
+  const code = filePart(course?.code) || "Class";
+  const period = course?.period ? `P${filePart(course.period)}` : "P";
+  const used = usedNames instanceof Set ? usedNames : new Set(usedNames);
+  let name = `${code} ${period} – Gather.zip`;
+  if (used.has(name)) name = `${code} ${period} ${String(course?.id || "").slice(-4)} – Gather.zip`;
+  return name.slice(0, 180);
+}
+
 export function courseToCsv(course) {
   return stateToCsv({ courses: [course] });
 }
