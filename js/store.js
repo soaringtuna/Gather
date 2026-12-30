@@ -1,5 +1,5 @@
-import { defaultExpectations, uid } from "./model.js";
-import { stampCourseCreatedAt } from "./csv.js";
+import { defaultExpectations, uid } from "./model.js?v=64";
+import { stampCourseCreatedAt } from "./csv.js?v=28";
 
 const KEY = "participation-record-v1";
 const DEFAULT_SEAT_COLUMNS = 6;

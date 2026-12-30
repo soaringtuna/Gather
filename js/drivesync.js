@@ -1,4 +1,4 @@
-import { classDriveZipName, classFolderName, isDatedClassZipName, isLegacyClassZipName, mergeCourses, stateFromCsv } from "./csv.js";
+import { classDriveZipName, classFolderName, isDatedClassZipName, isLegacyClassZipName, mergeCourses, stateFromCsv } from "./csv.js?v=28";
 import {
   classDriveZipBytes,
   courseMediaPaths,
@@ -8,7 +8,7 @@ import {
   mergeClassCopies,
   packCourse,
   zipBytesFromFolderTree,
-} from "./classfolder.js";
+} from "./classfolder.js?v=4";
 
 const ZIP_MARK = { gather: "class-zip" };
 const MIGRATION_KEY = "class-record-drive-migrated";

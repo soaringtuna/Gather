@@ -665,10 +665,13 @@ class Handler(SimpleHTTPRequestHandler):
         return ctype
 
     def end_headers(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
         elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml") or path.endswith(".html"):
+            self.send_header("Cache-Control", "no-cache")
+        elif path.startswith("/js/") and not parsed.query:
             self.send_header("Cache-Control", "no-cache")
         elif path.startswith("/css/") or path.startswith("/js/") or path.startswith("/img/") or path in ("/favicon.ico", "/apple-touch-icon.png", "/favicon-32.png"):
             self.send_header("Cache-Control", "public, max-age=86400")

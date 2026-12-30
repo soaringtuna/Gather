@@ -1,6 +1,6 @@
 # Gather Plus Stripe setup
 
-Gather Plus is a CA$20/year subscription for unlimited classes. One class stays free with every feature. Gather has no database: after Checkout, the server mints a signed licence key that the browser stores in `localStorage`.
+Gather Plus is a CA$20/year subscription for unlimited classes. One class stays free with all features unlocked. Gather has no database: after Checkout, the server mints a signed licence key that the browser stores in `localStorage`.
 
 Payments are separate from Google Sign-In and Drive sync.
 

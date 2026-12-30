@@ -1,5 +1,5 @@
-import { classDriveZipName, classFolderName, courseToCsv, mergeCourses, stateFromCsv } from "./csv.js";
-import { unzip, zipStore } from "./zip.js";
+import { classDriveZipName, classFolderName, courseToCsv, mergeCourses, stateFromCsv } from "./csv.js?v=28";
+import { unzip, zipStore } from "./zip.js?v=2";
 
 const IMAGE_DIR = "images";
 const VOICE_DIR = "voice memos";
