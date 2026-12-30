@@ -1,7 +1,7 @@
-import { DRIVE_ACCESS_SCOPE, DRIVE_FILE_SCOPE, IDENTITY_SCOPE, hasDriveAccess } from "./scopes.js";
+import { DRIVE_ACCESS_SCOPE, DRIVE_FILE_SCOPE, IDENTITY_SCOPE, hasDriveAccess } from "./scopes.js?v=1";
 
 if (typeof localStorage !== "undefined" && localStorage.getItem("gather-drive-mock") === "1") {
-  const { createMockDrive } = await import("./mockdrive.js");
+  const { createMockDrive } = await import("./mockdrive.js?v=1");
   let seed = {};
   try {
     seed = JSON.parse(localStorage.getItem("gather-drive-mock-state") || "{}");

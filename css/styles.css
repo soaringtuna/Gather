@@ -1500,6 +1500,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .seo-landing .main { padding: 8px 20px 32px; }
 .seo-landing h1 { margin: 8px 0 12px; font-size: 1.45rem; line-height: 1.25; letter-spacing: -0.02em; }
 .seo-landing p { margin: 0 0 12px; color: var(--ink-soft); }
+.seo-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 16px; }
+.seo-open { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 18px; text-decoration: none; }
 .legal-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; margin: 4px 0 8px; font-size: 0.95rem; font-weight: 650; }
 .legal-bar { font-weight: 400; }
 .app-version { margin: 0 0 28px; text-align: center; color: #b0b4ba; font-size: 0.8rem; font-weight: 500; letter-spacing: 0.02em; }
