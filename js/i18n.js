@@ -709,6 +709,7 @@ const FR = {
   "Download the Zip File": "Télécharger le fichier zip",
   "Download zip": "Télécharger le zip",
   "Each class is its own zip file, named with the course, the year, and the period. The files download, then your mail app opens. Attach the zip files to the message.": "Chaque classe a son propre fichier zip, nommé avec le cours, l'année et la période. Les fichiers se téléchargent, puis votre application de courriel s'ouvre. Joignez les fichiers zip au message.",
+  "Each class is its own zip file, named with the course, the period, the semester, and the date the class was created. The files download, then your mail app opens. Attach the zip files to the message.": "Chaque classe a son propre fichier zip, nommé avec le cours, la période, le semestre et la date de création de la classe. Les fichiers se téléchargent, puis votre application de courriel s'ouvre. Joignez les fichiers zip au message.",
   "Zip files downloaded. Attach them to the email.": "Fichiers zip téléchargés. Joignez-les au courriel.",
   "Zip file downloaded.": "Fichier zip téléchargé.",
   "{count} zip files downloaded.": "{count} fichiers zip téléchargés.",

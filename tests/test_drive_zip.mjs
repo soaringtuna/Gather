@@ -34,8 +34,9 @@ function course(id, code, period, extra = {}) {
     name: extra.name || `${code} class`,
     code,
     grade: 10,
-    semesterLabel: "Semester 1, 2026-27",
+    semesterLabel: extra.semesterLabel ?? "Semester 1, 2026-27",
     period,
+    createdAt: extra.createdAt || "",
     students: [{ id: `${id}-s1`, firstName: "Ava", lastName: "Chen", seat: 0 }],
     expectations: [{ id: `${id}-e1`, label: "A1.1", detail: "A1.1" }],
     entries: extra.entries || [],
@@ -70,11 +71,11 @@ const sample = course("c1", "MPM2D", "1", {
   entries: [entry("e1", "Talked through the equation", { photo: PHOTO, audio: AUDIO })],
 });
 
-assert.equal(classDriveZipName(sample), "MPM2D P1 – Gather.zip");
-assert.equal(classDriveZipName(sample, ["MPM2D P1 – Gather.zip"]), "MPM2D P1 c1 – Gather.zip");
+assert.equal(classDriveZipName(sample), "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
+assert.equal(classDriveZipName(sample, ["MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip"]), "MPM2D P1 – Sem 1 – 2026-09-01 c1 – Gather.zip");
 
 const packed = classDriveZipBytes(sample);
-assert.equal(packed.name, "MPM2D P1 – Gather.zip");
+assert.equal(packed.name, "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
 const roundTrip = await inspectClassZip(packed.bytes, packed.name);
 assert.equal(roundTrip.ok, true);
 assert.equal(roundTrip.courses[0].id, "c1");
@@ -83,9 +84,30 @@ assert.match(roundTrip.courses[0].entries[0].photo, /^data:image\/jpeg;base64,/)
 assert.match(roundTrip.courses[0].entries[0].audio, /^data:audio\/webm;base64,/);
 
 const deviceZip = courseZipBytes(sample);
-assert.match(deviceZip.name, /\.zip$/);
+assert.equal(deviceZip.name, packed.name);
 const deviceRound = await inspectClassZip(deviceZip.bytes, deviceZip.name);
 assert.equal(deviceRound.courses[0].entries[0].note, "Talked through the equation");
+
+function namedCourse(createdAt, semesterLabel = "") {
+  return course("c-bound", "MPM2D", "1", { createdAt, semesterLabel, entries: [] });
+}
+assert.equal(classDriveZipName(namedCourse("2026-01-31")), "MPM2D P1 – Sem 1 – 2026-01-31 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-02-01")), "MPM2D P1 – Sem 2 – 2026-02-01 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-06-30")), "MPM2D P1 – Sem 2 – 2026-06-30 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-07-01")), "MPM2D P1 – Summer – 2026-07-01 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-08-31")), "MPM2D P1 – Summer – 2026-08-31 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-09-01")), "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-09-03", "Semester 2, 2026-27")), "MPM2D P1 – Sem 2 – 2026-09-03 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-07-15"), [], { lang: "fr" }), "MPM2D P1 – Été – 2026-07-15 – Gather.zip");
+assert.equal(classDriveZipName(namedCourse("2026-09-03"), [], { lang: "fr" }), "MPM2D P1 – Sem 1 – 2026-09-03 – Gather.zip");
+
+const stable = namedCourse("2026-09-03", "Semester 1");
+const firstName = classDriveZipName(stable, [], { lang: "en", now: new Date("2026-09-03T12:00:00") });
+const laterName = classDriveZipName(stable, [], { lang: "en", now: new Date("2026-12-30T12:00:00") });
+assert.equal(firstName, laterName);
+assert.equal(firstName, "MPM2D P1 – Sem 1 – 2026-09-03 – Gather.zip");
+assert.equal(classDriveZipName(stable, [], { lang: "fr", existingName: firstName }), firstName);
+assert.equal(classDriveZipName(namedCourse("2026-07-15"), [], { lang: "en", existingName: "MPM2D P1 – Été – 2026-07-15 – Gather.zip" }), "MPM2D P1 – Été – 2026-07-15 – Gather.zip");
 
 const left = course("c1", "MPM2D", "1", {
   entries: [entry("e1", "Device A note", { photo: PHOTO })],
@@ -159,6 +181,7 @@ assert.equal(drive.folderTreeIntact(seeded.classFolder.id), true);
 assert.equal(drive.folderTreeIntact(seeded.images.id), true);
 const zipFiles = (await drive.listChildren(seeded.gather.id)).filter((file) => file.name.endsWith(".zip"));
 assert.equal(zipFiles.length, 1);
+assert.equal(zipFiles[0].name, "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
 const migrated = await inspectClassZip(await drive.downloadBytes(zipFiles[0].id), zipFiles[0].name);
 assert.equal(migrated.courses[0].entries[0].photo.startsWith("data:image/"), true);
 assert.equal(migrated.courses[0].entries[0].audio.startsWith("data:audio/"), true);
@@ -205,7 +228,75 @@ const plusRecord = { payload: { plan: "plus", exp: Math.floor(Date.now() / 1000)
 assert.equal(plusActive(plusRecord, Date.now(), "device"), true);
 assert.equal(courseIsReadOnly("c2", freeCourses, plusRecord, Date.now(), "device"), false);
 
-const shared = drive.createFile({
+const renameDrive = createMockDrive();
+const renameFolder = renameDrive.createFolder("Gather", "root");
+const oldNamed = renameDrive.createFile({
+  name: "MPM2D P1 – Gather.zip",
+  parentId: renameFolder.id,
+  bytes: packed.bytes,
+  mimeType: "application/zip",
+  appProperties: { gather: "class-zip", courseId: "c1" },
+});
+const renamed = await syncCourseZip(renameDrive, renameFolder.id, sample, {
+  file: oldNamed,
+  existingFiles: [oldNamed],
+});
+assert.equal(renamed.file.id, oldNamed.id);
+assert.equal(renamed.file.name, "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
+assert.equal((await renameDrive.listChildren(renameFolder.id)).filter((file) => file.name.endsWith(".zip")).length, 1);
+const kept = await syncCourseZip(renameDrive, renameFolder.id, sample, {
+  file: { ...renamed.file, name: renamed.file.name },
+  existingFiles: await renameDrive.listChildren(renameFolder.id),
+});
+assert.equal(kept.file.id, oldNamed.id);
+assert.equal(kept.file.name, renamed.file.name);
+assert.equal((await renameDrive.listChildren(renameFolder.id)).filter((file) => file.name.endsWith(".zip")).length, 1);
+
+localStorage.setItem("class-record-language", "fr");
+const frenchKept = await syncCourseZip(renameDrive, renameFolder.id, sample, {
+  file: { id: oldNamed.id, name: "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip" },
+  existingFiles: await renameDrive.listChildren(renameFolder.id),
+});
+assert.equal(frenchKept.file.id, oldNamed.id);
+assert.equal(frenchKept.file.name, "MPM2D P1 – Sem 1 – 2026-09-01 – Gather.zip");
+localStorage.setItem("class-record-language", "en");
+
+const renameFailFile = renameDrive.createFile({
+  name: "CHC2D P2 – Gather.zip",
+  parentId: renameFolder.id,
+  bytes: classDriveZipBytes(extra).bytes,
+  mimeType: "application/zip",
+  appProperties: { gather: "class-zip", courseId: extra.id },
+});
+const originalUpload = renameDrive.uploadBytes.bind(renameDrive);
+renameDrive.uploadBytes = async (options) => {
+  if (options.fileId === renameFailFile.id && options.name !== renameFailFile.name) {
+    throw new Error("The class file could not be saved.");
+  }
+  return originalUpload(options);
+};
+const failedRename = await syncCourseZip(renameDrive, renameFolder.id, extra, {
+  file: renameFailFile,
+  existingFiles: [renameFailFile],
+});
+renameDrive.uploadBytes = originalUpload;
+assert.equal(failedRename.uploaded, true);
+assert.equal(failedRename.file.id, renameFailFile.id);
+assert.equal(failedRename.file.name, "CHC2D P2 – Gather.zip");
+assert.equal((await inspectClassZip(await renameDrive.downloadBytes(renameFailFile.id), failedRename.file.name)).courses[0].id, "c2");
+assert.equal((await renameDrive.listChildren(renameFolder.id)).filter((file) => file.appProperties?.courseId === extra.id).length, 1);
+
+const oldReadOnlyBytes = await renameDrive.downloadBytes(renameFailFile.id);
+const oldReadOnly = await syncCourseZip(renameDrive, renameFolder.id, {
+  ...extra,
+  entries: [...extra.entries, entry("e-locked", "Should not overwrite Drive")],
+}, { file: renameFailFile, readOnly: true, existingFiles: [renameFailFile] });
+assert.equal(oldReadOnly.uploaded, false);
+assert.equal(oldReadOnly.file.name, "CHC2D P2 – Gather.zip");
+assert.equal(Buffer.from(await renameDrive.downloadBytes(renameFailFile.id)).equals(Buffer.from(oldReadOnlyBytes)), true);
+
+const oldImportDrive = createMockDrive();
+const oldShared = oldImportDrive.createFile({
   name: "Shared MPM2D P1 – Gather.zip",
   parentId: "root",
   bytes: packed.bytes,
@@ -213,10 +304,33 @@ const shared = drive.createFile({
   writable: false,
   ownedByApp: false,
 });
-drive.setPicked([{ id: shared.id, name: shared.name, mimeType: "application/zip", writable: false }]);
-const imported = await importPickedFiles(drive, await drive.pickClassFiles());
+oldImportDrive.setPicked([{ id: oldShared.id, name: oldShared.name, mimeType: "application/zip", writable: false }]);
+const imported = await importPickedFiles(oldImportDrive, await oldImportDrive.pickClassFiles());
 assert.equal(imported.courses[0].id, "c1");
 assert.equal(imported.keepSync.length, 0);
+
+const legacyFolder = createMockDrive();
+const legacySeed = seedLegacyClassFolder(legacyFolder, {
+  className: "MPM2D class folder",
+  course: sample,
+  csv: packedSample.csv,
+  media: {
+    [`images/${sample.entries[0].id}.jpg`]: photoBytes,
+    [`voice memos/${sample.entries[0].id}.webm`]: audioBytes,
+  },
+});
+legacyFolder.createFile({
+  name: "MPM2D P1 – Gather.zip",
+  parentId: legacySeed.gather.id,
+  bytes: packed.bytes,
+  mimeType: "application/zip",
+  appProperties: { gather: "class-zip", courseId: "c1" },
+});
+const skippedOld = await migrateFolderTree(legacyFolder, legacySeed.gather.id);
+assert.equal(skippedOld.converted.length, 0);
+assert.equal(skippedOld.skipped.length, 1);
+assert.equal((await legacyFolder.listChildren(legacySeed.gather.id)).filter((file) => file.name.endsWith(".zip")).length, 1);
+assert.equal(legacyFolder.folderTreeIntact(legacySeed.classFolder.id), true);
 
 assert.equal(hasDriveAccess(`openid email profile ${DRIVE_FILE_SCOPE}`), true);
 assert.equal(hasDriveAccess("openid email profile https://www.googleapis.com/auth/drive"), true);

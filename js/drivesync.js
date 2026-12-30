@@ -1,4 +1,4 @@
-import { classDriveZipName, classFolderName, mergeCourses, stateFromCsv } from "./csv.js";
+import { classDriveZipName, classFolderName, isDatedClassZipName, isLegacyClassZipName, mergeCourses, stateFromCsv } from "./csv.js";
 import {
   classDriveZipBytes,
   courseMediaPaths,
@@ -37,8 +37,17 @@ function usedZipNames(files) {
   return new Set((files || []).filter(isClassZipFile).map((file) => file.name));
 }
 
-export function driveZipNameFor(course, files = []) {
-  return classDriveZipName(course, usedZipNames(files));
+export function driveZipNameFor(course, files = [], existingName = "") {
+  const used = usedZipNames(files);
+  if (existingName) used.delete(existingName);
+  return classDriveZipName(course, used, { existingName });
+}
+
+function syncUploadName(course, file, existingFiles) {
+  const current = String(file?.name || "");
+  if (isDatedClassZipName(current)) return current;
+  if (current && !isLegacyClassZipName(current)) return current;
+  return driveZipNameFor(course, existingFiles, current);
 }
 
 export async function courseFromZipBytes(bytes, fileName = "") {
@@ -184,7 +193,7 @@ export async function readClassZips(drive, folderId) {
 }
 
 export async function syncCourseZip(drive, folderId, course, { file = null, readOnly = false, existingFiles = [] } = {}) {
-  const name = file?.name || driveZipNameFor(course, existingFiles);
+  const previousName = String(file?.name || "");
   let remoteCourse = null;
   if (file?.id) {
     const inspected = await inspectClassZip(await drive.downloadBytes(file.id), file.name);
@@ -214,18 +223,26 @@ export async function syncCourseZip(drive, folderId, course, { file = null, read
     };
   }
   const merged = remoteCourse ? mergeClassCopies(course, remoteCourse) : course;
-  const packed = classDriveZipBytes(merged, existingFiles.map((item) => item.name).filter((item) => item !== name));
-  const saved = await drive.uploadBytes({
+  const desiredName = syncUploadName(merged, file, existingFiles);
+  const packed = classDriveZipBytes(merged, existingFiles.map((item) => item.name).filter((item) => item !== previousName && item !== desiredName));
+  const upload = async (name) => drive.uploadBytes({
     fileId: file?.id || "",
     folderId,
-    name: file?.name || packed.name,
+    name,
     bytes: packed.bytes,
     mimeType: "application/zip",
     appProperties: zipAppProperties(merged),
   });
+  let saved;
+  try {
+    saved = await upload(desiredName || packed.name);
+  } catch (error) {
+    if (!file?.id || !previousName || previousName === desiredName) throw error;
+    saved = await upload(previousName);
+  }
   return {
     uploaded: true,
-    file: { id: saved.id, name: saved.name || packed.name, appProperties: zipAppProperties(merged), writable: saved.writable !== false },
+    file: { id: saved.id, name: saved.name || desiredName || packed.name, appProperties: zipAppProperties(merged), writable: saved.writable !== false },
     course: merged,
     warnings: [],
   };
