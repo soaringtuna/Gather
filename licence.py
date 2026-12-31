@@ -30,12 +30,13 @@ UA = "Gather/2.3"
 
 
 class LicenceError(Exception):
-    def __init__(self, message, status=400, code="invalid", devices=None):
+    def __init__(self, message, status=400, code="invalid", devices=None, stripe_error=None):
         super().__init__(message)
         self.message = message
         self.status = status
         self.code = code
         self.devices = devices
+        self.stripe_error = stripe_error or {}
 
 
 def env(name, default=""):
@@ -329,8 +330,9 @@ def stripe_request(method, path, fields=None):
             payload = json.load(error)
         except Exception:
             payload = {}
-        message = ((payload.get("error") or {}).get("message")) or "Stripe could not complete that request."
-        raise LicenceError(message, 502, "stripe") from error
+        stripe_error = payload.get("error") or {}
+        message = stripe_error.get("message") or "Stripe could not complete that request."
+        raise LicenceError(message, 502, "stripe", stripe_error=stripe_error) from error
     except LicenceError:
         raise
     except Exception as error:
@@ -414,10 +416,18 @@ def checkout_session_licence(session_id, device_id="", label=""):
     return bind_subscription_device(subscription, device_id, label, email=email)
 
 
-def create_checkout_session(success_url, cancel_url):
-    if not checkout_ready():
-        raise LicenceError("Gather Plus checkout is not configured on this server yet.", 503, "unconfigured")
-    session = stripe_request("POST", "/checkout/sessions", {
+def unknown_managed_payments_parameter(error):
+    details = getattr(error, "stripe_error", None) or {}
+    code = str(details.get("code") or "").lower()
+    param = str(details.get("param") or "").lower()
+    message = str(getattr(error, "message", "") or error).lower()
+    mentions = "managed_payments" in param or "managed_payments" in message
+    unknown = code == "parameter_unknown" or "unknown parameter" in message
+    return mentions and unknown
+
+
+def checkout_session_fields(success_url, cancel_url, disable_managed_payments=True):
+    fields = {
         "mode": "subscription",
         "success_url": success_url,
         "cancel_url": cancel_url,
@@ -426,7 +436,24 @@ def create_checkout_session(success_url, cancel_url):
         "allow_promotion_codes": "true",
         "payment_method_collection": "if_required",
         "billing_address_collection": "auto",
-    })
+    }
+    if disable_managed_payments:
+        fields["managed_payments[enabled]"] = "false"
+    return fields
+
+
+def create_checkout_session(success_url, cancel_url):
+    if not checkout_ready():
+        raise LicenceError("Gather Plus checkout is not configured on this server yet.", 503, "unconfigured")
+    fields = checkout_session_fields(success_url, cancel_url)
+    try:
+        session = stripe_request("POST", "/checkout/sessions", fields)
+    except LicenceError as error:
+        if error.code != "stripe" or not unknown_managed_payments_parameter(error):
+            raise
+        session = stripe_request("POST", "/checkout/sessions", checkout_session_fields(
+            success_url, cancel_url, disable_managed_payments=False,
+        ))
     url = session.get("url") or ""
     if not url:
         raise LicenceError("Stripe did not return a checkout page.", 502, "stripe")
@@ -632,7 +659,7 @@ def config_payload():
         "webhook": webhook_ready(),
         "publicKey": public_key_b64(),
         "plan": PLAN,
-        "price": "CA$20/year",
+        "price": "CA$19/year",
         "graceDays": 30,
         "freeClasses": 1,
     }

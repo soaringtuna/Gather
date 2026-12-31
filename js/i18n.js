@@ -737,7 +737,7 @@ const FR = {
   "Gather Plus is active until {date}.": "Gather Plus est actif jusqu'au {date}.",
   "Gather Plus ended on {date}. A 30-day offline grace period is keeping unlimited classes open.": "Gather Plus a pris fin le {date}. Une période de grâce hors ligne de 30 jours garde les classes illimitées ouvertes.",
   "Gather Plus ended on {date}. The first class stays editable. Extra classes stay readable and exportable, and are read-only.": "Gather Plus a pris fin le {date}. La première classe reste modifiable. Les autres classes restent lisibles et exportables, en lecture seule.",
-  "One class is free with all features unlocked. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime.": "Une classe est gratuite avec toutes les fonctionnalités déverrouillées. Gather Plus coûte 20 $ CA par année pour des classes illimitées. Annulez en tout temps.",
+  "One class is free with all features unlocked. Gather Plus is CA$19 a year for unlimited classes. Cancel anytime.": "Une classe est gratuite avec toutes les fonctionnalités déverrouillées. Gather Plus coûte 19 $ CA par année pour des classes illimitées. Annulez en tout temps.",
   "Licence Key": "Clé de licence",
   "Copy Licence Key": "Copier la clé de licence",
   "Enter a licence key": "Entrer une clé de licence",

@@ -145,6 +145,55 @@ class LicenceSigningTests(unittest.TestCase):
         self.assertEqual(captured["path"], "/checkout/sessions")
         self.assertEqual(captured["fields"]["allow_promotion_codes"], "true")
         self.assertEqual(captured["fields"]["payment_method_collection"], "if_required")
+        self.assertEqual(captured["fields"]["mode"], "subscription")
+        self.assertEqual(captured["fields"]["success_url"], "https://example.test/ok")
+        self.assertEqual(captured["fields"]["cancel_url"], "https://example.test/cancel")
+        self.assertEqual(captured["fields"]["managed_payments[enabled]"], "false")
+
+    def test_checkout_retries_without_managed_payments_when_parameter_is_unknown(self):
+        set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+        calls = []
+
+        def fake_stripe(method, path, fields=None):
+            payload = dict(fields or {})
+            calls.append(payload)
+            if payload.get("managed_payments[enabled]") == "false":
+                raise licence.LicenceError(
+                    "Received unknown parameter: managed_payments",
+                    502,
+                    "stripe",
+                    stripe_error={"code": "parameter_unknown", "param": "managed_payments", "message": "Received unknown parameter: managed_payments"},
+                )
+            return {"id": "cs_legacy", "url": "https://checkout.stripe.test/cs_legacy"}
+
+        with patch("licence.stripe_request", side_effect=fake_stripe):
+            result = licence.create_checkout_session("https://example.test/ok", "https://example.test/cancel")
+        self.assertEqual(result["url"], "https://checkout.stripe.test/cs_legacy")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["managed_payments[enabled]"], "false")
+        self.assertNotIn("managed_payments[enabled]", calls[1])
+        self.assertEqual(calls[1]["allow_promotion_codes"], "true")
+        self.assertEqual(calls[1]["mode"], "subscription")
+
+    def test_checkout_does_not_retry_unrelated_stripe_errors(self):
+        set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
+        calls = []
+
+        def fake_stripe(method, path, fields=None):
+            calls.append(dict(fields or {}))
+            raise licence.LicenceError(
+                "Invalid line_items[0]: the product tax code is missing.",
+                502,
+                "stripe",
+                stripe_error={"message": "Invalid line_items[0]: the product tax code is missing."},
+            )
+
+        with patch("licence.stripe_request", side_effect=fake_stripe):
+            with self.assertRaises(licence.LicenceError) as raised:
+                licence.create_checkout_session("https://example.test/ok", "https://example.test/cancel")
+        self.assertIn("tax code", raised.exception.message)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["managed_payments[enabled]"], "false")
 
     def test_checkout_session_mints_licence(self):
         set_env(STRIPE_SECRET_KEY="sk_test_123", STRIPE_PRICE_ID="price_123")
@@ -333,6 +382,9 @@ class LicenceHttpTests(unittest.TestCase):
         self.assertIn('rel="canonical"', html)
         self.assertIn("Privacy.html", html)
         self.assertIn("EULA.html", html)
+        self.assertIn("Gather Plus is CA$19 per year", html)
+        self.assertIn('"price": "19.00"', html)
+        self.assertNotIn("CA$20", html)
         self.assertNotIn("noindex", html)
 
     def test_config_reports_unconfigured_checkout(self):
@@ -343,6 +395,7 @@ class LicenceHttpTests(unittest.TestCase):
         self.assertTrue(payload["publicKey"])
         self.assertEqual(payload["freeClasses"], 1)
         self.assertEqual(payload["graceDays"], 30)
+        self.assertEqual(payload["price"], "CA$19/year")
 
     def test_checkout_without_stripe_returns_clear_message(self):
         status, payload = self.request(
