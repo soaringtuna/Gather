@@ -25,7 +25,7 @@ import {
   uid,
 } from "./model.js?v=64";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=80";
-import { APP_VERSION } from "./version.js?v=31";
+import { APP_VERSION } from "./version.js?v=32";
 import {
   activateLicence,
   canCreateClass,
@@ -7107,11 +7107,13 @@ async function onClick(event) {
     } catch (error) {
       if (progress.cancelled || error?.name === "AbortError") {
         progress.finish();
+        await progress.whenClosed;
         loadingExpectations = false;
         return;
       }
       const local = expectationsForCode(code, { includeSpecific: true });
       progress.finish();
+      await progress.whenClosed;
       if (error.offline && local.items.length) {
         payload = {
           citation: local.citation,
@@ -7124,7 +7126,6 @@ async function onClick(event) {
         };
         showToast("The curriculum site did not respond. The list saved in the app was used.");
       } else {
-        await new Promise((resolve) => setTimeout(resolve, 0));
         loadingExpectations = false;
         await tellUser("No Curriculum Found", "No curriculum was found for {code}. Add your expectations manually, or use a different course code.", { code });
         return;
@@ -7132,11 +7133,12 @@ async function onClick(event) {
     }
     if (progress.cancelled) {
       progress.finish();
+      await progress.whenClosed;
       loadingExpectations = false;
       return;
     }
     progress.finish();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await progress.whenClosed;
     if (!payload?.items?.length) {
       loadingExpectations = false;
       await tellUser("No Curriculum Found", "No curriculum was found for {code}. Add your expectations manually, or use a different course code.", { code });
