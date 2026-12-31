@@ -769,6 +769,7 @@ class Handler(SimpleHTTPRequestHandler):
                 str(body.get("key") or ""),
                 str(body.get("deviceId") or ""),
                 str(body.get("deviceLabel") or ""),
+                check=bool(body.get("check")),
             )
         except LicenceError as error:
             return self.licence_error(error)
