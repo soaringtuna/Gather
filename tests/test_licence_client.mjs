@@ -9,16 +9,34 @@ if (!globalThis.localStorage) {
   };
 }
 
+if (!globalThis.navigator) {
+  globalThis.navigator = { onLine: true, userAgent: "Node Test" };
+} else {
+  try {
+    globalThis.navigator.onLine = true;
+  } catch {
+    /* jsdom-style navigator */
+  }
+}
+
 const {
+  activateLicence,
   canCreateClass,
+  clearLicence,
   courseIsReadOnly,
   decodeLicenceKey,
   entitlementState,
   extraClassSlots,
   licenceBoundToDevice,
+  licenceCheckDue,
   lockedClassCount,
   plusActive,
+  refreshStoredLicence,
+  resetLicenceCheckClock,
+  saveLicence,
+  storedLicence,
   GRACE_MS,
+  LICENCE_CHECK_MIN_MS,
 } = await import("../js/licence.js");
 
 function fakeKey(payload) {
@@ -83,5 +101,131 @@ assert.equal(lockedClassCount(courses, plus, Date.now(), OTHER), 2);
 assert.equal(lockedClassCount(courses, grace, Date.now(), DEVICE), 0);
 assert.equal(lockedClassCount(courses, expired, Date.now(), DEVICE), 2);
 assert.equal(lockedClassCount(4, null, Date.now(), DEVICE), 3);
+
+assert.equal(licenceCheckDue(0), true);
+assert.equal(licenceCheckDue(Date.now(), Date.now(), LICENCE_CHECK_MIN_MS), false);
+assert.equal(licenceCheckDue(Date.now() - LICENCE_CHECK_MIN_MS - 1, Date.now(), LICENCE_CHECK_MIN_MS), true);
+
+localStorage.setItem("gather-device-v1", JSON.stringify({ id: DEVICE, label: "Linux · Chrome" }));
+
+function jsonResponse(payload, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => payload,
+  };
+}
+
+function installFetch(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const path = String(url);
+    const body = options.body ? JSON.parse(options.body) : {};
+    calls.push({ path, body });
+    return handler(path, body, calls);
+  };
+  return calls;
+}
+
+const oldKey = fakeKey({ v: 1, plan: "plus", exp: future, email: "a@b.ca", device: DEVICE, subscription: "sub_old" });
+const newKey = fakeKey({ v: 1, plan: "plus", exp: future + 100, email: "a@b.ca", device: DEVICE, subscription: "sub_new" });
+
+saveLicence({ key: oldKey });
+resetLicenceCheckClock();
+let activateCalls = 0;
+installFetch((path) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) {
+    activateCalls += 1;
+    return jsonResponse({
+      key: oldKey,
+      plus: false,
+      revoked: true,
+      reason: "canceled",
+      message: "This Gather Plus subscription has ended. You're on the Free plan. Extra classes stay readable and exportable, and are read-only until you subscribe again.",
+    });
+  }
+  throw new Error(`unexpected ${path}`);
+});
+await refreshStoredLicence({ force: true });
+assert.equal(storedLicence(), null);
+assert.equal(plusActive(storedLicence(), Date.now(), DEVICE), false);
+assert.equal(activateCalls, 1);
+
+saveLicence({ key: oldKey });
+resetLicenceCheckClock();
+navigator.onLine = true;
+installFetch((path) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) throw new TypeError("Failed to fetch");
+  throw new Error(`unexpected ${path}`);
+});
+const kept = await refreshStoredLicence({ force: true });
+assert.equal(storedLicence()?.key, oldKey);
+assert.equal(plusActive(storedLicence(), Date.now(), DEVICE), true);
+assert.equal(kept?.key || storedLicence()?.key, oldKey);
+
+saveLicence({ key: oldKey });
+resetLicenceCheckClock();
+installFetch((path, body) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) {
+    assert.equal(body.key, newKey);
+    return jsonResponse({ key: newKey, plus: true, exp: future + 100, email: "a@b.ca", device: DEVICE, subscription: "sub_new" });
+  }
+  if (path.includes("/api/licence/deactivate")) {
+    assert.equal(body.key, oldKey);
+    return jsonResponse({ devices: [], removed: DEVICE });
+  }
+  throw new Error(`unexpected ${path}`);
+});
+const replaced = await activateLicence(newKey);
+assert.equal(replaced.key, newKey);
+assert.equal(storedLicence()?.key, newKey);
+assert.equal(plusActive(storedLicence(), Date.now(), DEVICE), true);
+
+saveLicence({ key: oldKey });
+resetLicenceCheckClock();
+let checks = 0;
+installFetch((path) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) {
+    checks += 1;
+    return jsonResponse({ key: oldKey, plus: true, exp: future, email: "a@b.ca", device: DEVICE });
+  }
+  throw new Error(`unexpected ${path}`);
+});
+await refreshStoredLicence({ force: true });
+await refreshStoredLicence();
+assert.equal(checks, 1);
+assert.equal(storedLicence()?.key, oldKey);
+
+clearLicence();
+installFetch((path) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) {
+    return jsonResponse({
+      error: "missing",
+      message: "This licence key is from Stripe test mode or its subscription no longer exists. Subscribe again on this site, or use Find Licence with your checkout email.",
+    }, 200);
+  }
+  throw new Error(`unexpected ${path}`);
+});
+saveLicence({ key: oldKey });
+installFetch((path) => {
+  if (path.includes("/api/licence/config")) return jsonResponse({ publicKey: "", checkout: true });
+  if (path.includes("/api/licence/activate")) {
+    return jsonResponse({
+      key: oldKey,
+      plus: false,
+      revoked: true,
+      reason: "missing",
+      message: "This licence key is from Stripe test mode or its subscription no longer exists. Subscribe again on this site, or use Find Licence with your checkout email.",
+    });
+  }
+  throw new Error(`unexpected ${path}`);
+});
+await refreshStoredLicence({ force: true });
+assert.equal(storedLicence(), null);
 
 console.log("licence client gating ok");

@@ -24,8 +24,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=64";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=79";
-import { APP_VERSION } from "./version.js?v=30";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=80";
+import { APP_VERSION } from "./version.js?v=31";
 import {
   activateLicence,
   canCreateClass,
@@ -43,9 +43,11 @@ import {
   plusActive,
   recoverLicence,
   refreshStoredLicence,
+  resetLicenceCheckClock,
   startCheckout,
   storedLicence,
-} from "./licence.js?v=6";
+  LICENCE_CHECK_INTERVAL_MS,
+} from "./licence.js?v=9";
 
 const appEl = document.querySelector("#app");
 const toastEl = document.querySelector("#toast");
@@ -1625,6 +1627,12 @@ function showFreePlanChangeToast(reason = "") {
     else showToast("This device was deactivated. You're on the Free plan.", null, hold);
     return;
   }
+  if (reason === "ended") {
+    if (locked === 1) showToast("This Gather Plus subscription has ended. You're on the Free plan. 1 class is read-only until you add a subscription key or subscribe to Gather Plus.", null, hold);
+    else if (locked > 1) showToast("This Gather Plus subscription has ended. You're on the Free plan. {count} classes are read-only until you add a subscription key or subscribe to Gather Plus.", { count: locked }, hold);
+    else showToast("This Gather Plus subscription has ended. You're on the Free plan.", null, hold);
+    return;
+  }
   if (locked === 1) showToast("You're on the Free plan. 1 class is read-only until you add a subscription key or subscribe to Gather Plus.", null, hold);
   else if (locked > 1) showToast("You're on the Free plan. {count} classes are read-only until you add a subscription key or subscribe to Gather Plus.", { count: locked }, hold);
   else showToast("You're on the Free plan.", null, hold);
@@ -1920,6 +1928,10 @@ function showSubscriptionKeyDialog() {
           return;
         }
         if (note) note.textContent = t(error.message || "That licence key is not valid.");
+        if (!plusIsActive()) {
+          showToast(error.message || "This Gather Plus subscription has ended. You're on the Free plan.", null, 8000);
+          render();
+        }
       }
       return;
     }
@@ -1958,6 +1970,22 @@ async function removeStoredSubscriptionKey() {
   }
   if (storedLicence()) clearLicence();
   licenceDevices = [];
+  resetLicenceCheckClock();
+}
+
+async function syncLicenceStatus(options = {}) {
+  const hadPlus = plusIsActive();
+  const previousKey = storedLicence()?.key || "";
+  const result = await refreshStoredLicence(options);
+  const keyChanged = (storedLicence()?.key || "") !== previousKey;
+  if (hadPlus && !plusIsActive()) {
+    if (result?.message) showToast(result.message, null, 8000);
+    else showFreePlanChangeToast("ended");
+  }
+  if (options.force || keyChanged || hadPlus !== plusIsActive() || parseRoute().name === "setup") {
+    await loadLicenceDevices();
+  }
+  if (parseRoute().name === "setup" || hadPlus || keyChanged) render();
 }
 
 function allowedIncomingCourses(incoming) {
@@ -8663,8 +8691,12 @@ function start() {
   window.addEventListener("online", () => {
     paintDeviceStatus();
     scheduleDriveSync();
+    syncLicenceStatus({ force: true });
   });
   window.addEventListener("offline", () => paintDeviceStatus());
+  window.addEventListener("focus", () => {
+    syncLicenceStatus();
+  });
   window.addEventListener("hashchange", () => render());
   window.addEventListener("resize", () => requestAnimationFrame(fitSeatTiles));
   document.addEventListener("visibilitychange", () => {
@@ -8673,6 +8705,7 @@ function start() {
     checkGoogleAccess({ redirectNow: true });
     if (syncStatus === "pending") scheduleDriveSync();
     tickHallWatch();
+    syncLicenceStatus();
   });
   setInterval(() => {
     refreshGoogleFields();
@@ -8686,12 +8719,10 @@ function start() {
     licenceConfig = config;
     if (parseRoute().name === "setup") render();
   });
-  const hadPlus = plusActive(storedLicence());
-  refreshStoredLicence().then(async (record) => {
-    if (hadPlus && !plusIsActive()) showFreePlanChangeToast();
-    await loadLicenceDevices();
-    if (parseRoute().name === "setup" || hadPlus) render();
-  });
+  syncLicenceStatus({ force: true });
+  setInterval(() => {
+    if (document.visibilityState === "visible") syncLicenceStatus();
+  }, LICENCE_CHECK_INTERVAL_MS);
   finishCheckoutReturn();
   if (!guideHidden() && !returningFromGoogle && !returningFromCheckout) requestAnimationFrame(() => showGuide(0));
   else {

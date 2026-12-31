@@ -1,10 +1,17 @@
 const KEY = "gather-licence-v1";
 const CONFIG_KEY = "gather-licence-config-v1";
 const DEVICE_KEY = "gather-device-v1";
+const CHECK_KEY = "gather-licence-check-v1";
 export const FREE_CLASS_LIMIT = 1;
 export const DEVICE_LIMIT = 5;
 export const GRACE_MS = 30 * 24 * 3600 * 1000;
+export const LICENCE_CHECK_MIN_MS = 60 * 1000;
+export const LICENCE_CHECK_INTERVAL_MS = 20 * 60 * 1000;
 const KEY_PREFIX = "GTHR1";
+const DEFINITIVE_ERRORS = new Set(["device_limit", "revoked", "canceled", "cancelled", "unpaid", "past_due", "missing", "test_mode", "inactive", "invalid", "incomplete"]);
+
+let licenceEpoch = 0;
+let refreshInFlight = null;
 
 function headers() {
   return { "Content-Type": "application/json", "X-Requested-With": "gather" };
@@ -144,11 +151,42 @@ export function saveLicence(result) {
     publicKey: result.publicKey || storedConfig()?.publicKey || "",
   };
   localStorage.setItem(KEY, JSON.stringify(record));
+  licenceEpoch += 1;
   return storedLicence();
 }
 
 export function clearLicence() {
   localStorage.removeItem(KEY);
+  licenceEpoch += 1;
+}
+
+export function licenceCheckDue(lastAt, now = Date.now(), minMs = LICENCE_CHECK_MIN_MS) {
+  const previous = Number(lastAt) || 0;
+  return !previous || now - previous >= minMs;
+}
+
+function lastLicenceCheckAt() {
+  try {
+    return Number(JSON.parse(localStorage.getItem(CHECK_KEY) || "null")?.at) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markLicenceChecked(now = Date.now()) {
+  try {
+    localStorage.setItem(CHECK_KEY, JSON.stringify({ at: now }));
+  } catch {
+    /* private mode */
+  }
+}
+
+export function resetLicenceCheckClock() {
+  try {
+    localStorage.removeItem(CHECK_KEY);
+  } catch {
+    /* private mode */
+  }
 }
 
 export function storedConfig() {
@@ -220,28 +258,50 @@ export async function verifyLicenceKey(key, publicKeyB64 = storedConfig()?.publi
   return decoded;
 }
 
-export async function activateLicence(key) {
+async function releasePreviousLicence(previous, nextKey) {
+  if (!previous?.key || previous.key === nextKey) return;
+  try {
+    await fetch("/api/licence/deactivate", {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ key: previous.key, deviceId: localDeviceId() }),
+    });
+  } catch {
+    /* the old subscription may already be cancelled or unreachable */
+  }
+}
+
+export async function activateLicence(key, options = {}) {
   const config = await fetchLicenceConfig();
-  const trimmed = String(key || "").trim();
+  const trimmed = String(key || "").trim().replace(/\s+/g, "");
+  const previous = storedLicence();
+  const checking = Boolean(options.check);
   try {
     const response = await fetch("/api/licence/activate", {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ key: trimmed, ...deviceFields() }),
+      body: JSON.stringify({ key: trimmed, check: checking, ...deviceFields() }),
     });
     const payload = await readJson(response);
     if (!response.ok) fail(payload, "That licence key could not be activated.");
     if (payload.revoked) {
-      clearLicence();
+      if (checking || !previous?.key || previous.key === trimmed) clearLicence();
+      if (!checking) fail(payload, payload.message || "This Gather Plus subscription has ended. You're on the Free plan. Extra classes stay readable and exportable, and are read-only until you subscribe again.");
       return payload;
     }
+    if (!checking && previous?.key && previous.key !== trimmed) {
+      await releasePreviousLicence(previous, trimmed);
+    }
     saveLicence({ ...payload, publicKey: config.publicKey });
+    markLicenceChecked();
     return payload;
   } catch (error) {
-    if (error.code === "device_limit" || error.code === "revoked") throw error;
+    if (DEFINITIVE_ERRORS.has(error.code)) throw error;
     const decoded = await verifyLicenceKey(trimmed, config.publicKey);
     if (decoded && licenceBoundToDevice(decoded.payload) && (!navigator.onLine || error.code === "unconfigured" || error.name === "TypeError")) {
-      saveLicence({ key: decoded.key, publicKey: config.publicKey });
+      if (!checking || !previous?.key || previous.key === trimmed || previous.key === decoded.key) {
+        saveLicence({ key: decoded.key, publicKey: config.publicKey });
+      }
       return {
         key: decoded.key,
         email: decoded.payload.email || "",
@@ -271,7 +331,10 @@ export async function completeCheckout(sessionId) {
   });
   const payload = await readJson(response);
   if (!response.ok) fail(payload, "Gather Plus could not be activated from checkout.");
+  const previous = storedLicence();
+  if (previous?.key && previous.key !== payload.key) await releasePreviousLicence(previous, payload.key);
   saveLicence({ ...payload, publicKey: config.publicKey });
+  markLicenceChecked();
   return payload;
 }
 
@@ -297,7 +360,10 @@ export async function recoverLicence(email) {
   });
   const payload = await readJson(response);
   if (!response.ok) fail(payload, "No Gather Plus licence was found for that email.");
+  const previous = storedLicence();
+  if (previous?.key && previous.key !== payload.key) await releasePreviousLicence(previous, payload.key);
   saveLicence({ ...payload, publicKey: config.publicKey });
+  markLicenceChecked();
   return payload;
 }
 
@@ -332,23 +398,36 @@ export async function deactivateLicenceDevice(deviceId, email = "") {
   return payload;
 }
 
-export async function refreshStoredLicence() {
+export async function refreshStoredLicence(options = {}) {
   const record = storedLicence();
   if (!record?.key || !navigator.onLine) return record;
-  try {
-    const payload = await activateLicence(record.key);
-    if (payload?.revoked) {
-      clearLicence();
-      return null;
+  const force = Boolean(options.force);
+  if (!force && !licenceCheckDue(lastLicenceCheckAt())) return record;
+  if (refreshInFlight) return refreshInFlight;
+  const epoch = licenceEpoch;
+  const key = record.key;
+  refreshInFlight = (async () => {
+    try {
+      const payload = await activateLicence(key, { check: true });
+      if (payload?.revoked) {
+        if (!storedLicence() || storedLicence()?.key === key) clearLicence();
+        return payload;
+      }
+      if (licenceEpoch !== epoch && storedLicence()?.key !== payload?.key) return storedLicence();
+      return storedLicence() || payload;
+    } catch (error) {
+      if (licenceEpoch !== epoch) return storedLicence();
+      if (DEFINITIVE_ERRORS.has(error.code) && error.code !== "device_limit") {
+        if (!storedLicence() || storedLicence()?.key === key) clearLicence();
+        return storedLicence();
+      }
+      return storedLicence() || record;
+    } finally {
+      markLicenceChecked();
+      refreshInFlight = null;
     }
-    return storedLicence() || payload;
-  } catch (error) {
-    if (error.code === "revoked") {
-      clearLicence();
-      return null;
-    }
-    return record;
-  }
+  })();
+  return refreshInFlight;
 }
 
 export function formatLicenceDate(exp) {

@@ -43,8 +43,10 @@ class LicenceSigningTests(unittest.TestCase):
             STRIPE_PRICE_ID=None,
             STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET,
         )
+        licence.clear_subscription_cache()
 
     def tearDown(self):
+        licence.clear_subscription_cache()
         set_env(**self.previous)
 
     def test_mint_and_verify_round_trip(self):
@@ -485,6 +487,7 @@ class DeviceLimitTests(unittest.TestCase):
             STRIPE_PRICE_ID="price_123",
             STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET,
         )
+        licence.clear_subscription_cache()
         self.store = {
             "id": "sub_1",
             "status": "active",
@@ -494,6 +497,7 @@ class DeviceLimitTests(unittest.TestCase):
         }
 
     def tearDown(self):
+        licence.clear_subscription_cache()
         set_env(**self.previous)
 
     def fake_stripe(self, method, path, fields=None):
@@ -578,6 +582,179 @@ class DeviceLimitTests(unittest.TestCase):
         self.assertEqual(len(cleaned), 5)
         for index in range(1, 6):
             self.assertLessEqual(len(fields[f"metadata[gather_dev_{index}]"]), licence.META_VALUE_LIMIT)
+
+
+class LiveStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.previous = {key: os.environ.get(key) for key in (
+            "LICENCE_SIGNING_SECRET",
+            "STRIPE_SECRET_KEY",
+            "STRIPE_PRICE_ID",
+            "STRIPE_WEBHOOK_SECRET",
+        )}
+        set_env(
+            LICENCE_SIGNING_SECRET=SECRET,
+            STRIPE_SECRET_KEY="sk_test_123",
+            STRIPE_PRICE_ID="price_123",
+            STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET,
+        )
+        licence.clear_subscription_cache()
+        self.period_end = int(time.time()) + 86400
+        self.store = {
+            "id": "sub_1",
+            "status": "active",
+            "customer": "cus_1",
+            "current_period_end": self.period_end,
+            "cancel_at_period_end": False,
+            "livemode": False,
+            "created": 1_700_000_000,
+            "metadata": {
+                "gather_devices_set": "1",
+                "gather_dev_1": "device-aaa-111|Mac · Safari|1700000000",
+            },
+        }
+        self.calls = []
+
+    def tearDown(self):
+        licence.clear_subscription_cache()
+        set_env(**self.previous)
+
+    def fake_stripe(self, method, path, fields=None):
+        self.calls.append((method, path, dict(fields or {})))
+        if method == "GET" and path == "/subscriptions/sub_1":
+            return {**self.store, "metadata": dict(self.store["metadata"])}
+        if method == "POST" and path == "/subscriptions/sub_1":
+            for name, value in (fields or {}).items():
+                self.store["metadata"][name.replace("metadata[", "").replace("]", "")] = value
+            return {**self.store, "metadata": dict(self.store["metadata"])}
+        if method == "GET" and path == "/customers":
+            return {"data": [{"id": "cus_1", "email": "a@b.ca"}]}
+        if method == "GET" and path == "/subscriptions":
+            cancelled = {
+                "id": "sub_old",
+                "status": "canceled",
+                "customer": "cus_1",
+                "current_period_end": self.period_end,
+                "created": 1_700_000_100,
+                "metadata": {},
+            }
+            return {"data": [cancelled, {**self.store, "metadata": dict(self.store["metadata"])}]}
+        raise AssertionError((method, path, fields))
+
+    def mint(self, subscription="sub_1"):
+        return licence.mint_licence(
+            email="a@b.ca",
+            exp=self.period_end,
+            customer="cus_1",
+            subscription=subscription,
+            device="device-aaa-111",
+        )
+
+    def test_cancelled_subscription_downgrades_immediately(self):
+        self.store["status"] = "canceled"
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            result = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari")
+        self.assertTrue(result["revoked"])
+        self.assertFalse(result["plus"])
+        self.assertEqual(result["reason"], "canceled")
+        self.assertIn("Free plan", result["message"])
+        self.assertEqual(self.store["metadata"].get("gather_dev_1"), "")
+
+    def test_network_failure_does_not_downgrade(self):
+        def fail_stripe(method, path, fields=None):
+            raise licence.LicenceError("Stripe could not be reached.", 502, "stripe")
+
+        with patch("licence.stripe_request", side_effect=fail_stripe):
+            with self.assertRaises(licence.LicenceError) as raised:
+                licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari")
+        self.assertEqual(raised.exception.code, "stripe")
+        self.assertIn("could not be reached", raised.exception.message)
+
+    def test_missing_subscription_in_live_mode_is_a_sandbox_key(self):
+        set_env(STRIPE_SECRET_KEY="sk_live_123")
+
+        def missing(method, path, fields=None):
+            raise licence.LicenceError(
+                "No such subscription: 'sub_1'",
+                502,
+                "stripe",
+                stripe_error={"code": "resource_missing", "http_status": 404, "message": "No such subscription: 'sub_1'"},
+            )
+
+        with patch("licence.stripe_request", side_effect=missing):
+            result = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari")
+        self.assertTrue(result["revoked"])
+        self.assertFalse(result["plus"])
+        self.assertEqual(result["reason"], "missing")
+        self.assertIn("test mode", result["message"])
+
+    def test_promo_zero_dollar_subscription_stays_active(self):
+        self.store["status"] = "active"
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            result = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True)
+        self.assertTrue(result["plus"])
+        self.assertFalse(result.get("revoked"))
+        self.assertEqual(result["subscription"], "sub_1")
+
+    def test_cancel_at_period_end_stays_active_until_stripe_ends_it(self):
+        self.store["cancel_at_period_end"] = True
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            result = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True)
+        self.assertTrue(result["plus"])
+        self.assertTrue(result["cancelAtPeriodEnd"])
+        self.assertEqual(result["reason"], "cancel_at_period_end")
+
+    def test_past_due_keeps_plus_through_short_grace_then_unpaid_downgrades(self):
+        now = int(time.time())
+        self.store["status"] = "past_due"
+        self.store["current_period_end"] = now - 3600
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            kept = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True, now=now)
+        self.assertTrue(kept["plus"])
+        licence.clear_subscription_cache()
+        self.store["status"] = "unpaid"
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            ended = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True, now=now)
+        self.assertTrue(ended["revoked"])
+        self.assertEqual(ended["reason"], "unpaid")
+
+    def test_recover_returns_the_active_subscription_not_the_cancelled_one(self):
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            result = licence.recover_licence("a@b.ca", "device-aaa-111", "Mac · Safari")
+        self.assertEqual(result["subscription"], "sub_1")
+        self.assertTrue(result["plus"])
+
+    def test_subscription_cache_avoids_repeat_stripe_lookups(self):
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True)
+            first = len([call for call in self.calls if call[0] == "GET" and call[1] == "/subscriptions/sub_1"])
+            licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True)
+            second = len([call for call in self.calls if call[0] == "GET" and call[1] == "/subscriptions/sub_1"])
+        self.assertEqual(first, 1)
+        self.assertEqual(second, 1)
+
+    def test_webhook_deleted_agrees_with_live_cancel_check(self):
+        self.store["status"] = "canceled"
+        event = {
+            "type": "customer.subscription.deleted",
+            "data": {"object": {**self.store, "object": "subscription", "metadata": dict(self.store["metadata"])}},
+        }
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            minted = licence.webhook_licence(event)
+            checked = licence.refresh_licence(self.mint(), "device-aaa-111", "Mac · Safari", check=True)
+        self.assertIsNone(minted)
+        self.assertTrue(checked["revoked"])
+        self.assertFalse(licence.subscription_is_active(self.store))
+
+    def test_webhook_invoice_paid_keeps_active_subscription(self):
+        event = {
+            "type": "invoice.paid",
+            "data": {"object": {"object": "invoice", "subscription": "sub_1"}},
+        }
+        with patch("licence.stripe_request", side_effect=self.fake_stripe):
+            minted = licence.webhook_licence(event)
+        self.assertTrue(minted["plus"])
+        self.assertEqual(minted["subscription"], "sub_1")
 
 
 if __name__ == "__main__":
