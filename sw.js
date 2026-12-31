@@ -1,4 +1,4 @@
-const CACHE = "gather-v4.2";
+const CACHE = "gather-v4.3";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/index.html"])).then(() => self.skipWaiting()));

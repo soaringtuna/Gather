@@ -24,8 +24,8 @@ import {
   todayISO,
   uid,
 } from "./model.js?v=64";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=78";
-import { APP_VERSION } from "./version.js?v=29";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=79";
+import { APP_VERSION } from "./version.js?v=30";
 import {
   activateLicence,
   canCreateClass,
@@ -1834,7 +1834,7 @@ function licencePanel() {
   const planCopy = plus
     ? `<p class="sub">${esc(t("A Gather Plus licence can be active on up to 5 devices."))}</p>`
     : state === "expired"
-      ? `<p class="sub">${esc(t("One class is free with all features unlocked. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p>`
+      ? `<p class="sub">${esc(t("One class is free with all features unlocked. Gather Plus is CA$19 a year for unlimited classes. Cancel anytime."))}</p>`
       : `<p class="sub">${esc(t("One class is included free including all features unlocked and available to you. If you like Gather, Subscribe to Gather Plus to add unlimited classes and start getting it together today!"))}</p>`;
   const locked = lockedClasses();
   const lockedCopy = !plusIsActive() && locked
@@ -1971,7 +1971,7 @@ async function showUpgradeDialog(detail = "") {
   const extra = upgradePrompt ? `<p>${esc(upgradePrompt)}</p>` : "";
   modalEl.innerHTML = `<form method="dialog" data-licence-form>
       <h2>${esc(t("Gather Plus"))}</h2>
-      <p>${esc(t("One class is free with all features unlocked. Gather Plus is CA$20 a year for unlimited classes. Cancel anytime."))}</p
+      <p>${esc(t("One class is free with all features unlocked. Gather Plus is CA$19 a year for unlimited classes. Cancel anytime."))}</p>
       ${extra}
       <p class="sub">${esc(t("If a licence ends, the first class stays editable. Extra classes stay readable and exportable, and are read-only until Gather Plus is renewed."))}</p>
       <label class="field">${esc(t("Enter a licence key"))}<textarea id="upgrade-licence-key" rows="3" placeholder="${esc(t("Paste the licence key from checkout or another device."))}"></textarea></label>

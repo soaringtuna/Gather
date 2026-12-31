@@ -1,6 +1,6 @@
 # Gather Plus Stripe setup
 
-Gather Plus is a CA$20/year subscription for unlimited classes. One class stays free with all features unlocked. Gather has no database: after Checkout, the server mints a signed licence key that the browser stores in `localStorage`.
+Gather Plus is a CA$19/year subscription for unlimited classes. One class stays free with all features unlocked. Gather has no database: after Checkout, the server mints a signed licence key that the browser stores in `localStorage`.
 
 Payments are separate from Google Sign-In and Drive sync.
 
@@ -11,7 +11,7 @@ Set these on the Gather web service:
 | Variable | Purpose |
 | --- | --- |
 | `STRIPE_SECRET_KEY` | Stripe secret key (`sk_live_...` or `sk_test_...`) |
-| `STRIPE_PRICE_ID` | Recurring Price ID for CA$20 CAD / year (`price_...`) |
+| `STRIPE_PRICE_ID` | Recurring Price ID for CA$19 CAD / year (`price_...`) |
 | `STRIPE_WEBHOOK_SECRET` | Webhook signing secret (`whsec_...`) |
 | `LICENCE_SIGNING_SECRET` | Long random string used to sign licence keys. Keep it stable; changing it invalidates existing keys. |
 | `APP_BASE_URL` | Public site URL with no trailing slash, for example `https://www.gather-ed.ca` |
@@ -23,14 +23,15 @@ Until `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `LICENCE_SIGNING_SECRET` are s
 ## Stripe Dashboard steps
 
 1. Create a Product named **Gather Plus**.
-2. Add a recurring Price: **20.00 CAD**, billing period **Yearly**. Copy the Price ID into `STRIPE_PRICE_ID`.
-3. Enable the Customer Portal (Settings → Billing → Customer portal) so teachers can update a card or cancel.
-4. Add a webhook endpoint:
+2. Add a recurring Price: **19.00 CAD**, billing period **Yearly**. Copy the Price ID into `STRIPE_PRICE_ID`. The Stripe Price must be 19.00 CAD yearly.
+3. Gather Checkout disables Managed Payments in code on every session (`managed_payments[enabled]=false`). Leave Stripe Tax and Managed Payments unused; Gather is a small-supplier Checkout integration.
+4. Enable the Customer Portal (Settings → Billing → Customer portal) so teachers can update a card or cancel.
+5. Add a webhook endpoint:
    - URL: `https://www.gather-ed.ca/api/stripe/webhook` (use the real `APP_BASE_URL`)
    - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`
    - Copy the signing secret into `STRIPE_WEBHOOK_SECRET`
-5. In Checkout settings, keep cards enabled. Gather Checkout already allows promotion codes, and a 100%-off code can finish without a card.
-6. Deploy or restart the Render service after saving the environment variables.
+6. In Checkout settings, keep cards enabled. Gather Checkout already allows promotion codes, and a 100%-off code can finish without a card.
+7. Deploy or restart the Render service after saving the environment variables.
 
 ## Free Gather Plus with a 100%-off promo code
 
