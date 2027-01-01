@@ -1,4 +1,4 @@
-import { defaultExpectations, uid } from "./model.js?v=64";
+import { defaultExpectations, uid } from "./model.js?v=65";
 import { stampCourseCreatedAt } from "./csv.js?v=28";
 
 const KEY = "participation-record-v1";

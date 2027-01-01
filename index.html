@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <script src="/js/visit-gate.js?v=1"></script>
+    <style>html.gather-visit-redirect, html.gather-visit-redirect body { visibility: hidden; }</style>
     <title>Gather | Ontario Classroom Observation and Assessment App</title>
     <meta name="description" content="Gather is a classroom observation and assessment app for Ontario secondary teachers. Record conversations, observations, learning skills, and behaviour against Ontario curriculum expectations. Bilingual English and French, works offline, and stores class records in the browser. One class is free." />
     <meta name="robots" content="index, follow" />
@@ -111,7 +113,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="css/styles.css?v=361" />
+    <link rel="stylesheet" href="css/styles.css?v=362" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -126,8 +128,8 @@
           <p>The app is bilingual, in Canadian English and Canadian French. It works offline as a progressive web app. Class records stay in the browser on the teacher’s device, with optional Google Drive sync. One class is free with all features unlocked. Gather Plus is CA$19 per year for unlimited classes.</p>
           <p lang="fr-CA">Gather est une application d’observation et d’évaluation en classe pour les enseignantes et enseignants du secondaire de l’Ontario. Elle permet de consigner les conversations, les observations, les habiletés d’apprentissage et le comportement, en français et en anglais, y compris hors ligne.</p>
           <p class="seo-actions">
-            <a class="primary seo-open" href="/">Open Gather</a>
-            <a class="primary seo-open" href="/" lang="fr-CA">Ouvrir Gather</a>
+            <a class="primary seo-open" href="/?app=1">Open Gather</a>
+            <a class="primary seo-open" href="/?app=1" lang="fr-CA">Ouvrir Gather</a>
             <a class="primary seo-open" href="/features">See how Gather works</a>
             <a class="primary seo-open" href="/fonctionnalites" lang="fr-CA">Voir le fonctionnement</a>
           </p>
@@ -152,7 +154,7 @@
     <dialog id="modal"></dialog>
     <div id="report-root" class="report-root"></div>
     <input id="import-file" type="file" accept=".zip,application/zip,.csv,text/csv,text/plain,application/csv,application/vnd.ms-excel,application/json,.json" hidden />
-    <script type="module" src="js/app.js?v=557"></script>
+    <script type="module" src="js/app.js?v=558"></script>
     <script>
       if ("serviceWorker" in navigator) {
         const hadController = Boolean(navigator.serviceWorker.controller);

@@ -174,6 +174,7 @@ const FR = {
   "End User License Agreement": "Contrat de licence",
   "Privacy Policy": "Politique de confidentialité",
   "Legal documents": "Documents juridiques",
+  "See what Gather does": "Découvrir Gather",
   "Single": "Un élève",
   "Multiple": "Plusieurs",
   "Entry mode": "Mode d'entrée",
