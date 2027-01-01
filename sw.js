@@ -1,4 +1,4 @@
-const CACHE = "gather-v4.6";
+const CACHE = "gather-v4.7";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/index.html", "/features", "/fonctionnalites", "/js/visit-gate.js?v=1", "/js/visit-mark.js?v=1"])).then(() => self.skipWaiting()));
