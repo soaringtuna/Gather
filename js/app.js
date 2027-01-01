@@ -25,7 +25,7 @@ import {
   uid,
 } from "./model.js?v=65";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=81";
-import { APP_VERSION } from "./version.js?v=34";
+import { APP_VERSION } from "./version.js?v=35";
 import {
   activateLicence,
   canCreateClass,
