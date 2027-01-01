@@ -669,11 +669,11 @@ class Handler(SimpleHTTPRequestHandler):
         path = parsed.path
         if path.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
-        elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml") or path.endswith(".html"):
+        elif path in ("/", "/index.html", "/features", "/features/", "/fonctionnalites", "/fonctionnalites/", "/sw.js", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml") or path.endswith(".html"):
             self.send_header("Cache-Control", "no-cache")
         elif path.startswith("/js/") and not parsed.query:
             self.send_header("Cache-Control", "no-cache")
-        elif path.startswith("/css/") or path.startswith("/js/") or path.startswith("/img/") or path in ("/favicon.ico", "/apple-touch-icon.png", "/favicon-32.png"):
+        elif path.startswith("/css/") or path.startswith("/js/") or path.startswith("/img/") or path.startswith("/media/") or path in ("/favicon.ico", "/apple-touch-icon.png", "/favicon-32.png"):
             self.send_header("Cache-Control", "public, max-age=86400")
         super().end_headers()
 
@@ -988,6 +988,24 @@ class Handler(SimpleHTTPRequestHandler):
             return self.google_logout()
         self.send_json(404, {"error": "not_found"})
 
+    def rewrite_marketing_path(self):
+        parsed = urlparse(self.path)
+        marketing = {
+            "/features": "/features.html",
+            "/features/": "/features.html",
+            "/fonctionnalites": "/fonctionnalites.html",
+            "/fonctionnalites/": "/fonctionnalites.html",
+        }
+        target = marketing.get(parsed.path)
+        if not target:
+            return False
+        self.path = target + (("?" + parsed.query) if parsed.query else "")
+        return True
+
+    def do_HEAD(self):
+        self.rewrite_marketing_path()
+        return super().do_HEAD()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/licence/config":
@@ -1000,6 +1018,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.google_start(parse_qs(parsed.query))
         if parsed.path == "/api/google/callback":
             return self.google_callback(parse_qs(parsed.query))
+        if self.rewrite_marketing_path():
+            return super().do_GET()
         if parsed.path != "/api/curriculum":
             return super().do_GET()
         code = (parse_qs(parsed.query).get("code") or [""])[0].strip().upper()
