@@ -4,7 +4,7 @@ import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createDriveAdapter, createGatherFolder, findGatherFolder, googleAccountEmail, pickClassFiles, pickDriveFolder, rememberGoogleAccount, rememberedZipForCourse, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashDriveFile } from "./drive.js?v=41";
 import { importPickedFiles, migrateFolderTree, readClassZips, syncCourseZip } from "./drivesync.js?v=3";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=25";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=26";
 import {
   KINDS,
   LEVELS,
@@ -23,9 +23,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=65";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=81";
-import { APP_VERSION } from "./version.js?v=35";
+} from "./model.js?v=66";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=82";
+import { APP_VERSION } from "./version.js?v=36";
 import {
   activateLicence,
   canCreateClass,
@@ -3852,15 +3852,6 @@ function hallCountLine(passes) {
   return open ? `${line} · ${t("out now")}` : line;
 }
 
-function dayOutLabel(day, totals) {
-  if (!totals.count) return t("{day}, no time out of class", { day });
-  return t(totals.count === 1 ? "{day}, {count} time, {time}" : "{day}, {count} times, {time}", {
-    day,
-    count: totals.count,
-    time: formatStay(totals.span),
-  });
-}
-
 function hallRecordSection(course, student) {
   const passes = [...passesForStudent(course, student.id)].sort((a, b) => b.outAt.localeCompare(a.outAt));
   const open = passes.find((pass) => !pass.inAt);
@@ -5180,7 +5171,41 @@ function calendarControls() {
   </div>`;
 }
 
-function levelCalendar(entries, studentLabel, studentId) {
+function outDayTone(minutes) {
+  if (!(minutes > 0)) return null;
+  if (minutes < 5) return { background: "#bbf7d0", color: "#14532d" };
+  if (minutes <= 15) return { background: "#facc15", color: "#121417" };
+  if (minutes <= 30) return { background: "#fb923c", color: "#121417" };
+  return { background: "#b91c1c", color: "#ffffff" };
+}
+
+function calendarDayLabel(iso, tone, behaviour, totals) {
+  const date = formatDate(iso);
+  const countLabel = tone ? t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) : "";
+  const achievement = tone && behaviour
+    ? t("{date}, average level {level} from {count}, with a behaviour entry", { date, level: tone.average.toFixed(1), count: countLabel })
+    : tone
+      ? t("{date}, average level {level} from {count}", { date, level: tone.average.toFixed(1), count: countLabel })
+      : behaviour
+        ? t("{date}, behaviour entry", { date })
+        : "";
+  if (!totals.count) return achievement || t("{date}, no entries", { date });
+  const time = formatStay(totals.span);
+  if (!achievement) {
+    return t(totals.count === 1 ? "{date}, out of class {count} time for {time}" : "{date}, out of class {count} times for {time}", {
+      date,
+      count: totals.count,
+      time,
+    });
+  }
+  return t(totals.count === 1 ? "{label}, out of class {count} time for {time}" : "{label}, out of class {count} times for {time}", {
+    label: achievement,
+    count: totals.count,
+    time,
+  });
+}
+
+function studentCalendar(entries, passes, studentLabel, studentId) {
   const month = calendarMonthKey();
   const [year, monthIndex] = month.split("-").map(Number);
   const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
@@ -5197,20 +5222,21 @@ function levelCalendar(entries, studentLabel, studentId) {
     if (!byDay.has(entry.date)) byDay.set(entry.date, []);
     byDay.get(entry.date).push(entry);
   }
+  const passesByDay = new Map();
+  for (const pass of passes) {
+    if (!String(pass.date || "").startsWith(`${month}-`)) continue;
+    if (!passesByDay.has(pass.date)) passesByDay.set(pass.date, []);
+    passesByDay.get(pass.date).push(pass);
+  }
   const today = todayISO();
   const cells = Array.from({ length: startOffset }, () => `<span class="cal-day is-pad" aria-hidden="true"></span>`);
   for (let day = 1; day <= daysInMonth; day += 1) {
     const iso = `${month}-${String(day).padStart(2, "0")}`;
     const tone = averageEntryColor(byDay.get(iso) || []);
     const behaviour = behaviourDays.has(iso);
-    const countLabel = tone ? t(tone.count === 1 ? "{count} entry" : "{count} entries", { count: tone.count }) : "";
-    const label = tone && behaviour
-      ? t("{date}, average level {level} from {count}, with a behaviour entry", { date: formatDate(iso), level: tone.average.toFixed(1), count: countLabel })
-      : tone
-        ? t("{date}, average level {level} from {count}", { date: formatDate(iso), level: tone.average.toFixed(1), count: countLabel })
-        : behaviour
-          ? t("{date}, behaviour entry", { date: formatDate(iso) })
-          : t("{date}, no entries", { date: formatDate(iso) });
+    const totals = hallTotals(passesByDay.get(iso) || []);
+    const outTone = outDayTone(totals.span / 60000);
+    const label = calendarDayLabel(iso, tone, behaviour, totals);
     const todayClass = iso === today ? " is-today" : "";
     const kindClass = tone && behaviour ? " is-split" : behaviour ? " is-behaviour" : "";
     const style = tone && behaviour
@@ -5218,60 +5244,24 @@ function levelCalendar(entries, studentLabel, studentId) {
       : tone
         ? ` style="background:${tone.background};color:${tone.color}"`
         : "";
-    if (!tone && !behaviour) {
+    const tag = totals.count && outTone
+      ? `<span class="cal-out-tag" style="background:${outTone.background};color:${outTone.color}">${totals.count}</span>`
+      : "";
+    if (!tone && !behaviour && !totals.count) {
       cells.push(`<span class="cal-day${todayClass}" title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
     } else {
-      cells.push(`<button type="button" class="cal-day${kindClass}${todayClass}"${style} data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}</button>`);
+      cells.push(`<button type="button" class="cal-day${kindClass}${todayClass}"${style} data-action="calendar-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}${tag}</button>`);
     }
   }
-  return `<div class="day-calendar" role="group" aria-label="${esc(t("Achievement for {name}", { name: studentLabel }))}">
+  return `<div class="day-calendar" role="group" aria-label="${esc(t("Daily calendar for {name}", { name: studentLabel }))}">
     ${calendarControls()}
     <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
     <div class="cal-grid">${cells.join("")}</div>
   </div>`;
 }
 
-function outDayTone(minutes) {
-  if (!(minutes > 0)) return null;
-  if (minutes < 5) return { background: "#bbf7d0", color: "#14532d" };
-  if (minutes <= 15) return { background: "#facc15", color: "#121417" };
-  if (minutes <= 30) return { background: "#fb923c", color: "#121417" };
-  return { background: "#b91c1c", color: "#ffffff" };
-}
-
-function hallCalendar(passes, studentLabel, studentId) {
-  const month = calendarMonthKey();
-  const [year, monthIndex] = month.split("-").map(Number);
-  const startOffset = (new Date(year, monthIndex - 1, 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(year, monthIndex, 0).getDate();
-  const byDay = new Map();
-  for (const pass of passes) {
-    if (!String(pass.date || "").startsWith(`${month}-`)) continue;
-    if (!byDay.has(pass.date)) byDay.set(pass.date, []);
-    byDay.get(pass.date).push(pass);
-  }
-  const today = todayISO();
-  const cells = Array.from({ length: startOffset }, () => `<span class="cal-day is-pad" aria-hidden="true"></span>`);
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const iso = `${month}-${String(day).padStart(2, "0")}`;
-    const totals = hallTotals(byDay.get(iso) || []);
-    const tone = outDayTone(totals.span / 60000);
-    const label = dayOutLabel(formatDate(iso), totals);
-    const todayClass = iso === today ? " is-today" : "";
-    const count = totals.count ? `<small>${totals.count}</small>` : "";
-    const style = tone ? ` style="background:${tone.background};color:${tone.color}"` : "";
-    if (totals.count) cells.push(`<button type="button" class="cal-day${count ? " has-count" : ""}${todayClass}"${style} data-action="hall-day" data-student="${esc(studentId)}" data-date="${iso}" title="${esc(label)}" aria-label="${esc(label)}">${day}${count}</button>`);
-    else cells.push(`<span class="cal-day${todayClass}" title="${esc(label)}" aria-label="${esc(label)}">${day}</span>`);
-  }
-  return `<div class="day-calendar" role="group" aria-label="${esc(t("Out of class days for {name}", { name: studentLabel }))}">
-    ${calendarControls()}
-    <div class="cal-week" aria-hidden="true">${weekdayHeads()}</div>
-    <div class="cal-grid">${cells.join("")}</div>
-  </div>`;
-}
-
-function showDayEntries(course, student, entries) {
-  const cards = entries.map((entry) => {
+function dayEntryCards(course, entries) {
+  return entries.map((entry) => {
     const level = levelById(entry.level);
     const tone = LEVEL_TONE[Number(entry.level)];
     const chip = tone ? ` style="background:rgb(${tone.rgb.join(", ")});color:${tone.color}"` : "";
@@ -5291,15 +5281,51 @@ function showDayEntries(course, student, entries) {
       <button class="primary" value="open:${esc(entry.id)}" type="submit">${esc(t("Open Entry"))}</button>
     </article>`;
   }).join("");
+}
+
+function dayPassCards(passes) {
+  return passes.map((pass) => `<article class="entry day-entry hall-day-pass"><div class="hall-day-copy"><header><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><span>${esc(t(passStayLabel(pass)))}</span></header><p>${esc(passLine(pass))}</p></div><button type="button" class="trash-button" data-action="delete-pass" data-pass="${esc(pass.id)}" aria-label="${esc(t("Delete"))}">${trashIcon()}</button></article>`).join("");
+}
+
+let dayDialogClick = null;
+let dayDialogClose = null;
+
+function showStudentDay(course, student, date) {
+  const fresh = courseById(course?.id) || course;
+  const entries = summarizeStudent(fresh, student).entries.filter((entry) => entry.date === date && LEVEL_TONE[Number(entry.level)]);
+  const passes = passesForStudent(fresh, student.id).filter((pass) => pass.date === date).sort((a, b) => a.outAt.localeCompare(b.outAt));
+  if (!entries.length && !passes.length) {
+    if (modalEl.open) modalEl.close();
+    return;
+  }
+  const both = Boolean(entries.length && passes.length);
+  const entryBlock = entries.length ? `${both ? `<h3>${esc(t("Evidence for this day"))}</h3>` : ""}${dayEntryCards(fresh, entries)}` : "";
+  const passBlock = passes.length ? `${both ? `<h3>${esc(t("Out of Class"))}</h3>` : ""}${dayPassCards(passes)}` : "";
+  if (dayDialogClick) modalEl.removeEventListener("click", dayDialogClick);
+  if (dayDialogClose) modalEl.removeEventListener("close", dayDialogClose);
   modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
   modalEl.classList.add("day-entries");
   modalEl.innerHTML = `<form method="dialog">
     <h2>${esc(studentName(student))}</h2>
-    <p class="sub">${esc(formatDate(entries[0]?.date || ""))}</p>
-    ${cards}
+    <p class="sub">${esc(formatDate(date))}</p>
+    ${entryBlock}
+    ${passBlock}
     <menu><button class="ghost" value="close" type="submit">${esc(t("Close"))}</button></menu>
   </form>`;
-  modalEl.addEventListener("close", () => {
+  dayDialogClick = async (event) => {
+    const button = event.target.closest?.("[data-action='delete-pass']");
+    if (!button || !modalEl.contains(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pass = coursePasses(courseById(fresh.id) || fresh).find((item) => item.id === button.dataset.pass);
+    if (!pass) return;
+    await confirmDeleteHallPass(fresh, pass);
+    showStudentDay(courseById(fresh.id) || fresh, student, date);
+  };
+  dayDialogClose = () => {
+    if (dayDialogClick) modalEl.removeEventListener("click", dayDialogClick);
+    dayDialogClick = null;
+    dayDialogClose = null;
     modalEl.classList.remove("day-entries");
     const value = modalEl.returnValue || "";
     if (!value.startsWith("open:")) return;
@@ -5309,7 +5335,9 @@ function showDayEntries(course, student, entries) {
     const next = studentHref(course.id, student.id);
     if ((location.hash || "#/") !== next) location.hash = next;
     else render();
-  }, { once: true });
+  };
+  if (passes.length) modalEl.addEventListener("click", dayDialogClick);
+  modalEl.addEventListener("close", dayDialogClose, { once: true });
   if (!modalEl.open) modalEl.showModal();
 }
 
@@ -5328,35 +5356,6 @@ async function confirmDeleteHallPass(course, pass) {
   persist();
   render();
   return true;
-}
-
-function showHallDay(course, student, date) {
-  const fresh = courseById(course?.id) || course;
-  const passes = passesForStudent(fresh, student.id).filter((pass) => pass.date === date).sort((a, b) => a.outAt.localeCompare(b.outAt));
-  if (!passes.length) {
-    if (modalEl.open) modalEl.close();
-    return;
-  }
-  const cards = passes.map((pass) => `<article class="entry day-entry hall-day-pass"><div class="hall-day-copy"><header><strong>${esc(t(hallReasonLabel(pass.reason)))}</strong><span>${esc(t(passStayLabel(pass)))}</span></header><p>${esc(passLine(pass))}</p></div><button type="button" class="trash-button" data-action="delete-pass" data-pass="${esc(pass.id)}" aria-label="${esc(t("Delete"))}">${trashIcon()}</button></article>`).join("");
-  modalEl.classList.remove("note-picker", "guide-dialog", "photo-view");
-  modalEl.classList.add("day-entries");
-  modalEl.innerHTML = `<form method="dialog"><h2>${esc(studentName(student))}</h2><p class="sub">${esc(formatDate(date))}</p>${cards}<menu><button class="ghost" value="close" type="submit">${esc(t("Close"))}</button></menu></form>`;
-  const onClick = async (event) => {
-    const button = event.target.closest?.("[data-action='delete-pass']");
-    if (!button || !modalEl.contains(button)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const pass = coursePasses(courseById(fresh.id) || fresh).find((item) => item.id === button.dataset.pass);
-    if (!pass) return;
-    await confirmDeleteHallPass(fresh, pass);
-    showHallDay(courseById(fresh.id) || fresh, student, date);
-  };
-  modalEl.addEventListener("click", onClick);
-  modalEl.addEventListener("close", () => {
-    modalEl.removeEventListener("click", onClick);
-    modalEl.classList.remove("day-entries");
-  }, { once: true });
-  if (!modalEl.open) modalEl.showModal();
 }
 
 function entryDay(iso) {
@@ -5507,16 +5506,23 @@ function renderStudent(course, student) {
       </div>
       <h2 class="student-name">${esc(studentName(student))}</h2>
     </div>
+    <section class="panel">
+      <h2>${esc(t("Current Average Level"))}</h2>
+      <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
+      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> ${esc(t("Use only entries since a checkpoint"))}</label>
+      ${mark.sinceSnapshot && sinceReady ? `<label class="field">${esc(t("Checkpoint"))}<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint for the average"))}">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(t(item.name))} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
+      <p class="readout" id="level-readout">${average == null ? esc(t("No levels recorded yet")) : esc(levelSummaryText(average))}</p>
+      <p class="sub">${average == null ? esc(t("Record a curriculum or learning skill level before choosing one here.")) : esc(t("Average of the recorded curriculum and learning skill levels: {average} from {count}.", { average: average.toFixed(1), count: t(averaged.length === 1 ? "{count} entry" : "{count} entries", { count: averaged.length }) }))}${mark.sinceSnapshot && sinceCheckpoint ? ` ${esc(t("Entries after {name} on {date} are included.", { name: sinceCheckpoint.name, date: formatDate(sinceCheckpoint.date) }))}` : ""}</p>
+      <div class="level-row">${levelButtons}</div>
+      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>${esc(t("Below Level 1 · Under 50%"))}</button>
+      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
+      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">${esc(t("Use The Average"))}</button>` : ""}
+      <label class="field">${esc(t("Notes"))}<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
+    </section>
     <section class="card summary-card day-calendar-card">
-      <div class="calendar-pair">
-        <div class="summary-calendar">
-          ${levelCalendar(summary.entries, studentName(student), student.id)}
-          <p class="sub"><strong>${esc(t("Achievement"))}:</strong> ${esc(t("Each day uses the average colour of that student's levels recorded on that day. Purple is a behaviour entry. A diagonal split means a behaviour entry and another entry on the same day."))}</p>
-        </div>
-        <div class="summary-calendar">
-          ${hallCalendar(passesForStudent(course, student.id), studentName(student), student.id)}
-          <p class="sub"><strong>${esc(t("Out of Class"))}:</strong> ${esc(t("The small number is how many times the student left class that day. No colour means they stayed in class. Light green is under 5 minutes out, yellow is 5 to 15 minutes, orange is more than 15 minutes, and red is more than 30 minutes."))}</p>
-        </div>
+      <div class="summary-calendar">
+        ${studentCalendar(summary.entries, passesForStudent(course, student.id), studentName(student), student.id)}
+        <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded that day. Purple is a behaviour entry, and a diagonal split means a behaviour entry and another entry on the same day. A corner tag shows how many times the student left class: light green is under 5 minutes out, yellow is 5 to 15, orange is more than 15, and red is more than 30."))}</p>
       </div>
     </section>
     ${evidenceSection({
@@ -5550,19 +5556,6 @@ function renderStudent(course, student) {
       </div>
       ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
       ${checkpointList(mark.checkpoints)}
-    </section>
-    <section class="panel">
-      <h2>${esc(t("Current Average Level"))}</h2>
-      <p class="sub">${esc(t("This is calculated as an average from curriculum and learning skill entries. Behaviour entries are not included. Tune this value manually using the slider or the level options before creating a Checkpoint snapshot."))}</p>
-      <label class="check"><input id="since-snapshot" data-student="${esc(student.id)}" type="checkbox" ${mark.sinceSnapshot ? "checked" : ""} ${sinceReady ? "" : "disabled"} /> ${esc(t("Use only entries since a checkpoint"))}</label>
-      ${mark.sinceSnapshot && sinceReady ? `<label class="field">${esc(t("Checkpoint"))}<select id="since-checkpoint" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint for the average"))}">${checkpoints.map((item) => `<option value="${esc(item.id)}" ${sinceCheckpoint?.id === item.id ? "selected" : ""}>${esc(t(item.name))} · ${esc(formatDate(item.date))}</option>`).join("")}</select></label>` : ""}
-      <p class="readout" id="level-readout">${average == null ? esc(t("No levels recorded yet")) : esc(levelSummaryText(average))}</p>
-      <p class="sub">${average == null ? esc(t("Record a curriculum or learning skill level before choosing one here.")) : esc(t("Average of the recorded curriculum and learning skill levels: {average} from {count}.", { average: average.toFixed(1), count: t(averaged.length === 1 ? "{count} entry" : "{count} entries", { count: averaged.length }) }))}${mark.sinceSnapshot && sinceCheckpoint ? ` ${esc(t("Entries after {name} on {date} are included.", { name: sinceCheckpoint.name, date: formatDate(sinceCheckpoint.date) }))}` : ""}</p>
-      <div class="level-row">${levelButtons}</div>
-      <button type="button" class="chip-btn below-btn" data-action="set-mark" data-student="${esc(student.id)}" data-level="0" aria-pressed="${chosen.level?.id === "0"}" ${chosen.level ? "" : "disabled"}>${esc(t("Below Level 1 · Under 50%"))}</button>
-      ${percentSlider({ id: "percent-slider", min: chosen.level ? chosen.level.min : 0, max: chosen.level ? chosen.level.max : 100, value: chosen.percent ?? 0, disabled: !chosen.level, attrs: `data-student="${esc(student.id)}"`, readoutId: "percent-readout", readout: chosen.percent == null ? "" : `${chosen.percent}%` })}
-      ${chosen.adjusted ? `<button type="button" class="text-button" data-action="use-average" data-student="${esc(student.id)}">${esc(t("Use The Average"))}</button>` : ""}
-      <label class="field">${esc(t("Notes"))}<textarea id="mark-comment" data-student="${esc(student.id)}">${esc(mark.comment || "")}</textarea></label>
     </section>
     <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">${esc(t("Clear All Entries"))}</button>
     <details class="card stack setup-fold entry-fold" data-entries="${esc(student.id)}"${ui.entriesOpen[student.id] ? " open" : ""}>
@@ -6869,18 +6862,10 @@ async function onClick(event) {
     render();
     return;
   }
-  if (action === "calendar-day" && course) {
+  if ((action === "calendar-day" || action === "hall-day") && course) {
     const student = studentById(course, target.dataset.student);
     const date = target.dataset.date || "";
-    if (!student || !date) return;
-    const entries = summarizeStudent(course, student).entries.filter((entry) => entry.date === date && LEVEL_TONE[Number(entry.level)]);
-    if (entries.length) showDayEntries(course, student, entries);
-    return;
-  }
-  if (action === "hall-day" && course) {
-    const student = studentById(course, target.dataset.student);
-    const date = target.dataset.date || "";
-    if (student && date) showHallDay(course, student, date);
+    if (student && date) showStudentDay(course, student, date);
     return;
   }
   if (action === "add-students" && course) {
