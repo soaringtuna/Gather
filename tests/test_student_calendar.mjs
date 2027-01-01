@@ -158,7 +158,7 @@ async function evaluate(cdp, expression) {
     returnByValue: true,
   });
   if (result.exceptionDetails) {
-    throw new Error(result.exceptionDetails.text || "Evaluation failed");
+    throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "Evaluation failed");
   }
   return result.result?.value;
 }
@@ -305,15 +305,15 @@ async function main() {
     assert.equal(days.splitHallTag, "1");
 
     await pageEval(`document.querySelector('.cal-day[data-date="${DAY_OVERLAP}"]').click()`);
-    const combined = await waitFor(() => pageEval(`
+    const combined = await waitFor(() => pageEval(`(() => {
       const modal = document.getElementById("modal");
       if (!modal?.open) return null;
-      ({
+      return {
         entries: modal.querySelectorAll(".day-entry:not(.hall-day-pass)").length,
         passes: modal.querySelectorAll(".hall-day-pass").length,
         headings: [...modal.querySelectorAll("h3")].map((node) => node.textContent),
-      });
-    `), "combined day view");
+      };
+    })()`), "combined day view");
     assert.equal(combined.entries, 2);
     assert.equal(combined.passes, 2);
     assert.deepEqual(combined.headings, ["Evidence for this day", "Out of Class"]);
@@ -322,15 +322,15 @@ async function main() {
     await waitFor(() => pageEval(`!document.getElementById("modal")?.open`), "close combined view");
 
     await pageEval(`document.querySelector('.cal-day[data-date="${DAY_HALL}"]').click()`);
-    const hallOnly = await waitFor(() => pageEval(`
+    const hallOnly = await waitFor(() => pageEval(`(() => {
       const modal = document.getElementById("modal");
       if (!modal?.open) return null;
-      ({
+      return {
         entries: modal.querySelectorAll(".day-entry:not(.hall-day-pass)").length,
         passes: modal.querySelectorAll(".hall-day-pass").length,
         headings: modal.querySelectorAll("h3").length,
-      });
-    `), "hall-only day view");
+      };
+    })()`), "hall-only day view");
     assert.equal(hallOnly.entries, 0);
     assert.equal(hallOnly.passes, 2);
     assert.equal(hallOnly.headings, 0);
@@ -339,14 +339,14 @@ async function main() {
     await waitFor(() => pageEval(`!document.getElementById("modal")?.open`), "close hall-only view");
 
     await pageEval(`document.querySelector('.cal-day[data-date="${DAY_BEHAVIOUR}"]').click()`);
-    const behaviourOnly = await waitFor(() => pageEval(`
+    const behaviourOnly = await waitFor(() => pageEval(`(() => {
       const modal = document.getElementById("modal");
       if (!modal?.open) return null;
-      ({
+      return {
         entries: modal.querySelectorAll(".day-entry:not(.hall-day-pass)").length,
         passes: modal.querySelectorAll(".hall-day-pass").length,
-      });
-    `), "behaviour day view");
+      };
+    })()`), "behaviour day view");
     assert.equal(behaviourOnly.entries, 1);
     assert.equal(behaviourOnly.passes, 0);
     await pageEval(`document.querySelector('#modal button[value="close"]').click()`);
@@ -376,28 +376,29 @@ async function main() {
     assert.equal(afterMark.useAverage, true);
     void panel;
 
-    await pageEval(`
+    await pageEval(`(() => {
       const slider = document.getElementById("percent-slider");
+      slider.focus();
       slider.value = "78";
       slider.dispatchEvent(new Event("change", { bubbles: true }));
-    `);
-    const afterSlider = await waitFor(() => pageEval(`
-      document.getElementById("percent-readout")?.textContent === "78%"
-        ? document.activeElement?.id || ""
-        : null;
-    `), "percent slider");
-    assert.equal(afterSlider, "percent-slider");
+    })()`);
+    const afterSlider = await waitFor(() => pageEval(`(() => {
+      if (document.getElementById("percent-readout")?.textContent !== "78%") return null;
+      return { value: document.getElementById("percent-slider")?.value || "", active: document.activeElement?.id || "" };
+    })()`), "percent slider");
+    assert.equal(afterSlider.value, "78");
+    assert.equal(afterSlider.active, "percent-slider");
 
-    await pageEval(`
+    await pageEval(`(() => {
       const notes = document.getElementById("mark-comment");
       notes.focus();
       notes.value = "Updated note";
       notes.dispatchEvent(new Event("change", { bubbles: true }));
-    `);
-    const savedNotes = await waitFor(() => pageEval(`
+    })()`);
+    const savedNotes = await waitFor(() => pageEval(`(() => {
       const raw = JSON.parse(localStorage.getItem("participation-record-v1") || "{}");
-      raw.courses?.[0]?.marks?.["c1-s1"]?.comment === "Updated note" ? raw : null;
-    `), "notes autosave");
+      return raw.courses?.[0]?.marks?.["c1-s1"]?.comment === "Updated note" ? raw : null;
+    })()`), "notes autosave");
     assert.equal(savedNotes.version, 3);
     assert.equal(savedNotes.courses[0].entries.length, STATE.courses[0].entries.length);
     assert.equal(savedNotes.courses[0].passes.length, STATE.courses[0].passes.length);
@@ -408,11 +409,11 @@ async function main() {
       window.print = () => {};
       document.querySelector('[data-action="export-student-pdf"]').click();
     `);
-    const report = await waitFor(() => pageEval(`
+    const report = await waitFor(() => pageEval(`(() => {
       const frame = document.getElementById("print-frame");
       const text = frame?.contentDocument?.body?.innerText || "";
-      text.includes("Ava Chen") ? text : null;
-    `), "student PDF report");
+      return text.includes("Ava Chen") ? text : null;
+    })()`), "student PDF report");
     assert.match(report, /Ava Chen/);
     assert.match(report, /Average level|No curriculum/);
 
@@ -422,28 +423,28 @@ async function main() {
       deviceScaleFactor: 2,
       mobile: true,
     });
-    const phone = await pageEval(`
+    const phone = await pageEval(`(() => {
       const calendar = document.querySelector(".day-calendar");
       const tag = document.querySelector('.cal-day[data-date="${DAY_OVERLAP}"] .cal-out-tag');
       const box = tag.getBoundingClientRect();
       const cell = tag.parentElement.getBoundingClientRect();
-      ({
+      return {
         calendarWidth: calendar.getBoundingClientRect().width,
         tagFits: box.width > 0 && box.height > 0 && box.right <= cell.right + 1 && box.top >= cell.top - 1,
         pageWidth: document.documentElement.scrollWidth,
-      });
-    `);
+      };
+    })()`);
     assert.ok(phone.calendarWidth <= 390, "calendar should fit a 390 px phone");
     assert.equal(phone.tagFits, true, "corner tag should stay inside the day cell on a phone");
     assert.ok(phone.pageWidth <= 390, "student page should not overflow a 390 px phone");
 
     await pageEval(`localStorage.setItem("class-record-language", "fr")`);
-    await session.send("Page.navigate", { url: `http://127.0.0.1:${appPort}/?app=1#/c/c1/s/c1-s1` });
-    const french = await waitFor(() => pageEval(`
+    await session.send("Page.reload", { ignoreCache: true });
+    const french = await waitFor(() => pageEval(`(() => {
       const heading = [...document.querySelectorAll("h2")].find((node) => node.textContent === "Niveau moyen actuel");
       const note = document.querySelector(".day-calendar-card .sub")?.textContent || "";
-      heading && note.includes("pastille") ? { heading: heading.textContent, note } : null;
-    `), "French student page");
+      return heading && note.includes("pastille") ? { heading: heading.textContent, note } : null;
+    })()`), "French student page");
     assert.equal(french.heading, "Niveau moyen actuel");
     assert.match(french.note, /pastille/);
 
