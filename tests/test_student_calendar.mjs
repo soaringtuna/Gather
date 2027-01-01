@@ -238,27 +238,60 @@ async function main() {
     await session.send("Page.navigate", { url: `http://127.0.0.1:${appPort}/?app=1#/c/c1/s/c1-s1` });
     await waitFor(() => pageEval(`Boolean(document.querySelector(".student-page .day-calendar"))`), "student calendar");
 
-    const layout = await pageEval(`
+    const layout = await pageEval(`(() => {
       const page = document.querySelector(".student-page");
       const blocks = [...page.children].map((node) => node.className + ":" + (node.querySelector("h2")?.textContent || node.className));
       const average = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Current Average Level");
       const calendar = page.querySelector(".day-calendar-card");
-      ({
+      const headings = [...page.children].map((node) => node.querySelector("h2")?.textContent || "").filter(Boolean);
+      const behaviour = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Behaviour");
+      const checkpoints = page.querySelector(".checkpoint-panel");
+      const outOfClass = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Out of Class");
+      return {
         firstAfterHead: page.children[1]?.querySelector("h2")?.textContent || "",
         averageBeforeCalendar: Boolean(average && calendar && (average.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING)),
         calendars: page.querySelectorAll(".day-calendar").length,
         monthControls: page.querySelectorAll(".cal-head").length,
         pair: Boolean(page.querySelector(".calendar-pair")),
-        ids: ["since-snapshot", "level-readout", "percent-slider", "mark-comment"].every((id) => document.getElementById(id)),
+        ids: ["since-snapshot", "level-readout", "percent-slider", "mark-comment", "checkpoint-name"].every((id) => document.getElementById(id)),
+        headings,
+        checkpointsAfterBehaviour: Boolean(behaviour && checkpoints && (behaviour.compareDocumentPosition(checkpoints) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        checkpointsBeforeOut: Boolean(checkpoints && outOfClass && (checkpoints.compareDocumentPosition(outOfClass) & Node.DOCUMENT_POSITION_FOLLOWING)),
         blocks,
-      });
-    `);
+      };
+    })()`);
     assert.equal(layout.firstAfterHead, "Current Average Level", "average panel should sit directly under the student head");
     assert.equal(layout.averageBeforeCalendar, true, "average panel should be above the calendar");
     assert.equal(layout.calendars, 1, "student page should show one calendar");
     assert.equal(layout.monthControls, 1, "combined calendar should have one month control");
     assert.equal(layout.pair, false, "calendar-pair layout should be gone");
-    assert.equal(layout.ids, true, "average panel ids should stay in place");
+    assert.equal(layout.ids, true, "average and checkpoint ids should stay in place");
+    assert.equal(layout.checkpointsAfterBehaviour, true, "checkpoints should sit after Behaviour");
+    assert.equal(layout.checkpointsBeforeOut, true, "checkpoints should sit directly above Out of Class");
+    assert.deepEqual(layout.headings.filter((text) => ["Behaviour", "Checkpoints", "Out of Class"].includes(text)), ["Behaviour", "Checkpoints", "Out of Class"]);
+
+    await pageEval(`(() => {
+      const select = document.getElementById("checkpoint-name");
+      select.value = "custom";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await waitFor(() => pageEval(`Boolean(document.getElementById("checkpoint-custom"))`), "custom checkpoint name");
+    await pageEval(`(() => {
+      const input = document.getElementById("checkpoint-custom");
+      input.focus();
+      input.value = "Lab snapshot";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector('[data-action="save-checkpoint"]').click();
+    })()`);
+    const savedCheckpoint = await waitFor(() => pageEval(`(() => {
+      const item = [...document.querySelectorAll(".checkpoint-list strong")].find((node) => node.textContent === "Lab snapshot");
+      return item ? { name: item.textContent, customGone: !document.getElementById("checkpoint-custom") } : null;
+    })()`), "saved custom checkpoint");
+    assert.equal(savedCheckpoint.name, "Lab snapshot");
+    await pageEval(`document.querySelector('[data-action="delete-checkpoint"]').click()`);
+    await waitFor(() => pageEval(`document.getElementById("modal")?.open && document.querySelector('#modal button[value="ok"]')`), "delete checkpoint confirm");
+    await pageEval(`document.querySelector('#modal button[value="ok"]').click()`);
+    await waitFor(() => pageEval(`![...document.querySelectorAll(".checkpoint-list strong")].some((node) => node.textContent === "Lab snapshot")`), "deleted custom checkpoint");
 
     const days = await pageEval(`
       const byDate = (date) => document.querySelector('.cal-day[data-date="' + date + '"]');

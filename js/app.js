@@ -25,7 +25,7 @@ import {
   uid,
 } from "./model.js?v=66";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=82";
-import { APP_VERSION } from "./version.js?v=36";
+import { APP_VERSION } from "./version.js?v=37";
 import {
   activateLicence,
   canCreateClass,
@@ -5543,7 +5543,6 @@ function renderStudent(course, student) {
       empty: "No behaviour entries yet.",
       marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
     })}
-    ${hallRecordSection(course, student)}
     <section class="panel checkpoint-panel">
       <h2>${esc(t("Checkpoints"))}</h2>
       <p class="sub">${esc(t("Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now."))}</p>
@@ -5557,6 +5556,7 @@ function renderStudent(course, student) {
       ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
       ${checkpointList(mark.checkpoints)}
     </section>
+    ${hallRecordSection(course, student)}
     <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">${esc(t("Clear All Entries"))}</button>
     <details class="card stack setup-fold entry-fold" data-entries="${esc(student.id)}"${ui.entriesOpen[student.id] ? " open" : ""}>
       <summary>${esc(t("All Entries for {name}", { name: studentName(student) }))}</summary>
