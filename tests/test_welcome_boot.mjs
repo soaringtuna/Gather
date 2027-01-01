@@ -216,6 +216,8 @@ async function main() {
   assert.match(INDEX, /Classroom observation and assessment for Ontario secondary teachers/);
   assert.match(INDEX, /Open Gather/);
   assert.match(INDEX, /Ouvrir Gather/);
+  assert.match(INDEX, /visit-gate\.js/);
+  assert.match(INDEX, /name="robots" content="index, follow"/);
   assert.match(INDEX, /One class is free with all features unlocked/);
   assert.doesNotMatch(INDEX, /with every feature/);
 
@@ -272,7 +274,7 @@ async function main() {
     await cdp.connect();
     const origin = `http://127.0.0.1:${appPort}/`;
 
-    const fresh = await openPage(cdp, { url: origin, width: 1280, height: 800, mobile: false });
+    const fresh = await openPage(cdp, { url: `${origin}?app=1`, width: 1280, height: 800, mobile: false });
     const freshReady = await enterApp(fresh.session);
     assert.equal(freshReady.hasSeo, false, "fresh visitor should leave the landing once the app boots");
     assert.equal(freshReady.hasShell, true);

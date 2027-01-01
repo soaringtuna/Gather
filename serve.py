@@ -781,7 +781,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(400, {"error": "invalid", "message": "Send a licence key."})
         try:
             verified = verify_signature(str(body.get("key") or ""))
-            payload = create_portal_session(verified.get("customer") or "", f"{self.app_base()}/")
+            payload = create_portal_session(verified.get("customer") or "", f"{self.app_base()}/?portal=1")
         except LicenceError as error:
             return self.licence_error(error)
         self.send_json(200, payload)

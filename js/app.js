@@ -4,7 +4,7 @@ import { workbookFile } from "./excel.js?v=2";
 import { beginDriveFolder, beginGoogleSignIn, canListDrive, confirmGoogleAccess, createDriveAdapter, createGatherFolder, findGatherFolder, googleAccountEmail, pickClassFiles, pickDriveFolder, rememberGoogleAccount, rememberedZipForCourse, restoreGoogleSession, signOutGoogle, storedGoogleToken, takeGoogleResult, takePickedFolder, trashDriveFile } from "./drive.js?v=41";
 import { importPickedFiles, migrateFolderTree, readClassZips, syncCourseZip } from "./drivesync.js?v=3";
 import { expectationsForCode, findOntarioCourse, searchOntarioCourses } from "./ontario.js?v=19";
-import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=24";
+import { emptyState, loadState, normalizeCourse, normalizeState, saveState } from "./store.js?v=25";
 import {
   KINDS,
   LEVELS,
@@ -23,9 +23,9 @@ import {
   summarizeStudent,
   todayISO,
   uid,
-} from "./model.js?v=64";
-import { getLang, setLang, sourceText, t } from "./i18n.js?v=80";
-import { APP_VERSION } from "./version.js?v=32";
+} from "./model.js?v=65";
+import { getLang, setLang, sourceText, t } from "./i18n.js?v=81";
+import { APP_VERSION } from "./version.js?v=33";
 import {
   activateLicence,
   canCreateClass,
@@ -319,10 +319,14 @@ function showGuide(step = 0) {
   const { title, body } = GUIDE_STEPS[index];
   const last = index === GUIDE_STEPS.length - 1;
   modalEl.classList.add("guide-dialog");
+  const featuresLink = index === 0
+    ? `<p class="guide-features"><a href="${featuresHref()}" data-gather-features>${esc(t("See what Gather does"))}</a></p>`
+    : "";
   modalEl.innerHTML = `<div class="guide">
     <p class="guide-step">${esc(t("Step {n} of {total}", { n: index + 1, total: GUIDE_STEPS.length }))}</p>
     <h2>${esc(t(title))}</h2>
     <p class="guide-body">${esc(t(body))}</p>
+    ${featuresLink}
     <menu class="guide-actions">
       <button type="button" class="ghost" data-action="guide-close">${esc(t("Close"))}</button>
       <button type="button" class="ghost" data-action="guide-prev" ${index === 0 ? "disabled" : ""}>${esc(t("Previous"))}</button>
@@ -5700,15 +5704,22 @@ function appSettingsPanel() {
         <option value="fr" ${getLang() === "fr" ? "selected" : ""}>Français</option>
       </select>
     </label>
-    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>`).replace("<details ", "<details id=\"app-settings-panel\" ");
+    <label class="check"><input id="show-tutorial" type="checkbox" ${guideHidden() ? "" : "checked"} /> ${esc(t("Show Welcome Tutorial at Startup"))}</label>
+    <p class="features-link"><a href="${featuresHref()}" data-gather-features>${esc(t("See what Gather does"))}</a></p>`).replace("<details ", "<details id=\"app-settings-panel\" ");
 }
 
 function subscriptionPanel() {
   return setupFold("subscription", t("GATHER PLUS SUBSCRIPTION"), licencePanel()).replace("<details ", "<details id=\"subscription-panel\" ");
 }
 
+function featuresHref() {
+  return getLang() === "fr" ? "/fonctionnalites" : "/features";
+}
+
 function legalLinks() {
   return `<nav class="legal-links noprint" aria-label="${esc(t("Legal documents"))}">
+      <a href="${featuresHref()}" data-gather-features>${esc(t("See what Gather does"))}</a>
+      <span class="legal-bar" aria-hidden="true">|</span>
       <a href="EULA.html" target="_blank" rel="noopener">${esc(t("End User License Agreement"))}</a>
       <span class="legal-bar" aria-hidden="true">|</span>
       <a href="Privacy.html" target="_blank" rel="noopener">${esc(t("Privacy Policy"))}</a>
@@ -8773,4 +8784,4 @@ async function resumeGoogle() {
   }
 }
 
-start();
+if (!window.__gatherVisitRedirect) start();
