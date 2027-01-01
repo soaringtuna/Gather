@@ -1816,7 +1816,7 @@ button.cal-day { cursor: pointer; }
 @media (max-width: 480px) {
   .cal-grid { gap: 3px; }
   .cal-day { font-size: 0.68rem; border-radius: 6px; }
-  .cal-out-tag { top: 0; right: 0; min-width: 0.74rem; height: 0.74rem; font-size: 0.48rem; line-height: 0.64rem; }
+  .cal-out-tag { top: 1px; right: 1px; min-width: 0.74rem; height: 0.74rem; font-size: 0.48rem; line-height: 0.64rem; }
 }
 .report-root { display: none; }
 body.is-report-print .report-root { display: block; }
