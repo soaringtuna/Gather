@@ -25,7 +25,7 @@ import {
   uid,
 } from "./model.js?v=66";
 import { getLang, setLang, sourceText, t } from "./i18n.js?v=82";
-import { APP_VERSION } from "./version.js?v=37";
+import { APP_VERSION } from "./version.js?v=38";
 import {
   activateLicence,
   canCreateClass,
@@ -1653,7 +1653,7 @@ function freePlanChrome() {
     const text = locked === 1
       ? t("You're on the Free plan. 1 class is locked (read-only).")
       : t("You're on the Free plan. {count} classes are locked (read-only).", { count: locked });
-    return `<aside class="device-status noprint is-plan" id="free-plan-status" role="status" aria-label="${esc(t("Free plan status"))}"><span>${esc(text)}</span><button type="button" class="ghost" data-action="unlock-plus">${esc(t("Subscribe or Enter a Key"))}</button></aside>`;
+    return `<aside class="device-status noprint is-plan" id="free-plan-status" role="status" aria-label="${esc(t("Free plan status"))}"><span>${esc(text)}</span><button type="button" class="primary" data-action="unlock-plus">${esc(t("Subscribe or Enter a Key"))}</button></aside>`;
   }
   return `<p class="free-plan-badge noprint" id="free-plan-status" role="status" aria-label="${esc(t("Free plan status"))}"><span>${esc(t("Free plan"))}</span><button type="button" class="free-plan-link" data-action="unlock-plus">${esc(t("Gather Plus"))}</button></p>`;
 }
@@ -1736,7 +1736,7 @@ function deviceListHtml(devices = licenceDevices, email = "") {
           ${mine ? ` <span class="licence-this-device">${esc(t("(This device)"))}</span>` : ""}
           ${when ? `<p class="sub">${esc(t("Last used {date}", { date: when }))}</p>` : ""}
         </div>
-        <button type="button" class="ghost" data-action="deactivate-device" data-device="${esc(device.id)}" data-email="${esc(email)}">${esc(t("Deactivate"))}</button>
+        <button type="button" class="danger" data-action="deactivate-device" data-device="${esc(device.id)}" data-email="${esc(email)}">${esc(t("Deactivate"))}</button>
       </li>`;
   }).join("");
   const count = (devices || []).length;
@@ -1818,7 +1818,7 @@ function licencePlanActions(record, state) {
   const plus = state === "plus" || state === "grace";
   const subscribe = `<button type="button" class="primary full-button" data-action="subscribe-plus">${esc(t("Subscribe with Stripe"))}</button>`;
   const manage = record
-    ? `<button type="button" class="${plus ? "primary" : "ghost"} full-button" data-action="manage-plus">${esc(t("Manage Subscription"))}</button>`
+    ? `<button type="button" class="licence-secondary full-button" data-action="manage-plus">${esc(t("Manage Subscription"))}</button>`
     : "";
   if (plus) return manage;
   return `${subscribe}${manage}`;
@@ -1832,7 +1832,7 @@ function subscriptionKeyActive() {
 function subscriptionKeyButton() {
   const active = subscriptionKeyActive();
   const label = active ? t("See your Subscription Key") : t("Add Your Subscription Key");
-  return `<button type="button" class="full-button licence-key-button${active ? " is-active" : ""}" data-action="subscription-key">${esc(label)}</button>`;
+  return `<button type="button" class="full-button licence-key-button${active ? " is-active" : " primary"}" data-action="subscription-key">${esc(label)}</button>`;
 }
 
 function licencePanel() {
@@ -1869,7 +1869,7 @@ function licencePanel() {
       <div class="licence-block licence-recover">
         ${record ? "" : `<p class="licence-block-title">${esc(t("Already subscribed?"))}</p>`}
         <label class="field">${esc(t("Recover your licence with the email used at checkout."))}<input id="licence-email" type="email" placeholder="name@school.ca" autocomplete="email" /></label>
-        <button type="button" class="ghost full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
+        <button type="button" class="licence-secondary full-button" data-action="recover-licence">${esc(t("Find Licence"))}</button>
       </div>
     </section>`;
 }
@@ -1884,7 +1884,7 @@ function showSubscriptionKeyDialog() {
     : t("Paste your subscription key from checkout or another device.");
   const currentKey = key
     ? `<label class="field">${esc(t("Subscription Key"))}<pre id="licence-key-copy" class="licence-key-display">${esc(key)}</pre></label>
-      <button type="button" class="ghost full-button" data-action="copy-licence">${esc(t("Copy Subscription Key"))}</button>`
+      <button type="button" class="licence-secondary full-button" data-action="copy-licence">${esc(t("Copy Subscription Key"))}</button>`
     : "";
   const pasteLabel = key
     ? t("Paste a new subscription key to replace this one.")
@@ -1899,7 +1899,7 @@ function showSubscriptionKeyDialog() {
       <p class="sub" id="subscription-key-note"></p>
       <menu class="stack-menu">
         <button class="primary" value="activate" type="submit">${esc(t("Activate Licence"))}</button>
-        ${key ? `<button class="ghost" value="remove" type="submit">${esc(t("Remove Subscription Key"))}</button>` : ""}
+        ${key ? `<button class="danger" value="remove" type="submit">${esc(t("Remove Subscription Key"))}</button>` : ""}
         <button class="ghost" value="cancel" type="submit">${esc(t("Close"))}</button>
       </menu>
     </form>`;
@@ -5525,6 +5525,19 @@ function renderStudent(course, student) {
         <p class="sub">${esc(t("Each day uses the average colour of that student's levels recorded that day. Purple is a behaviour entry, and a diagonal split means a behaviour entry and another entry on the same day. A corner tag shows how many times the student left class: light green is under 5 minutes out, yellow is 5 to 15, orange is more than 15, and red is more than 30."))}</p>
       </div>
     </section>
+    <section class="panel checkpoint-panel">
+      <h2>${esc(t("Checkpoints"))}</h2>
+      <p class="sub">${esc(t("Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now."))}</p>
+      <div class="row checkpoint-save">
+        <label class="field">${esc(t("Checkpoint"))}<select id="checkpoint-name" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint"))}">${["", ...CHECKPOINT_NAMES, "custom"].map((value) => {
+          const label = value === "" ? "Choose A Checkpoint" : value === "custom" ? "Custom" : value;
+          return `<option value="${esc(value)}" ${checkpointDraft(student.id).choice === value ? "selected" : ""}>${esc(t(label))}</option>`;
+        }).join("")}</select></label>
+        <button type="button" class="primary save" data-action="save-checkpoint" data-student="${esc(student.id)}">${esc(t("Save Checkpoint"))}</button>
+      </div>
+      ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
+      ${checkpointList(mark.checkpoints)}
+    </section>
     ${evidenceSection({
       title: "Curriculum Expectations",
       entries: curriculumEntries,
@@ -5543,19 +5556,6 @@ function renderStudent(course, student) {
       empty: "No behaviour entries yet.",
       marks: `<span class="behaviour-count">B ${summary.behaviour.length}</span>${behaviourSignalMark(summary.behaviour)}`,
     })}
-    <section class="panel checkpoint-panel">
-      <h2>${esc(t("Checkpoints"))}</h2>
-      <p class="sub">${esc(t("Save a snapshot for a report, such as a midterm. It keeps the average, the level, the percentage, and the notes as they are now."))}</p>
-      <div class="row checkpoint-save">
-        <label class="field">${esc(t("Checkpoint"))}<select id="checkpoint-name" data-student="${esc(student.id)}" aria-label="${esc(t("Checkpoint"))}">${["", ...CHECKPOINT_NAMES, "custom"].map((value) => {
-          const label = value === "" ? "Choose A Checkpoint" : value === "custom" ? "Custom" : value;
-          return `<option value="${esc(value)}" ${checkpointDraft(student.id).choice === value ? "selected" : ""}>${esc(t(label))}</option>`;
-        }).join("")}</select></label>
-        <button type="button" class="primary save" data-action="save-checkpoint" data-student="${esc(student.id)}">${esc(t("Save Checkpoint"))}</button>
-      </div>
-      ${checkpointDraft(student.id).choice === "custom" ? `<label class="field">${esc(t("Custom Name"))}<input id="checkpoint-custom" type="text" placeholder="${esc(t("Checkpoint Name"))}" value="${esc(checkpointDraft(student.id).custom)}" /></label>` : ""}
-      ${checkpointList(mark.checkpoints)}
-    </section>
     ${hallRecordSection(course, student)}
     <button type="button" class="danger full-button noprint" data-action="clear-student-entries" data-student="${esc(student.id)}">${esc(t("Clear All Entries"))}</button>
     <details class="card stack setup-fold entry-fold" data-entries="${esc(student.id)}"${ui.entriesOpen[student.id] ? " open" : ""}>
