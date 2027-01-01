@@ -244,9 +244,8 @@ async function main() {
       const average = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Current Average Level");
       const calendar = page.querySelector(".day-calendar-card");
       const headings = [...page.children].map((node) => node.querySelector("h2")?.textContent || "").filter(Boolean);
-      const behaviour = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Behaviour");
+      const curriculum = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Curriculum Expectations");
       const checkpoints = page.querySelector(".checkpoint-panel");
-      const outOfClass = [...page.querySelectorAll("h2")].find((node) => node.textContent === "Out of Class");
       return {
         firstAfterHead: page.children[1]?.querySelector("h2")?.textContent || "",
         averageBeforeCalendar: Boolean(average && calendar && (average.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -255,8 +254,8 @@ async function main() {
         pair: Boolean(page.querySelector(".calendar-pair")),
         ids: ["since-snapshot", "level-readout", "percent-slider", "mark-comment", "checkpoint-name"].every((id) => document.getElementById(id)),
         headings,
-        checkpointsAfterBehaviour: Boolean(behaviour && checkpoints && (behaviour.compareDocumentPosition(checkpoints) & Node.DOCUMENT_POSITION_FOLLOWING)),
-        checkpointsBeforeOut: Boolean(checkpoints && outOfClass && (checkpoints.compareDocumentPosition(outOfClass) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        checkpointsAfterCalendar: Boolean(calendar && checkpoints && (calendar.compareDocumentPosition(checkpoints) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        checkpointsBeforeCurriculum: Boolean(checkpoints && curriculum && (checkpoints.compareDocumentPosition(curriculum) & Node.DOCUMENT_POSITION_FOLLOWING)),
         blocks,
       };
     })()`);
@@ -266,9 +265,12 @@ async function main() {
     assert.equal(layout.monthControls, 1, "combined calendar should have one month control");
     assert.equal(layout.pair, false, "calendar-pair layout should be gone");
     assert.equal(layout.ids, true, "average and checkpoint ids should stay in place");
-    assert.equal(layout.checkpointsAfterBehaviour, true, "checkpoints should sit after Behaviour");
-    assert.equal(layout.checkpointsBeforeOut, true, "checkpoints should sit directly above Out of Class");
-    assert.deepEqual(layout.headings.filter((text) => ["Behaviour", "Checkpoints", "Out of Class"].includes(text)), ["Behaviour", "Checkpoints", "Out of Class"]);
+    assert.equal(layout.checkpointsAfterCalendar, true, "checkpoints should sit directly below the calendar");
+    assert.equal(layout.checkpointsBeforeCurriculum, true, "checkpoints should sit above Curriculum Expectations");
+    assert.deepEqual(
+      layout.headings.filter((text) => ["Current Average Level", "Checkpoints", "Curriculum Expectations", "Learning Skill Expectations", "Behaviour", "Out of Class"].includes(text)),
+      ["Current Average Level", "Checkpoints", "Curriculum Expectations", "Learning Skill Expectations", "Behaviour", "Out of Class"],
+    );
 
     await pageEval(`(() => {
       const select = document.getElementById("checkpoint-name");
